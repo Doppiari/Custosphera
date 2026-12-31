@@ -11,6 +11,7 @@ exactly what the Machine record projects to is refused before any step.
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -101,6 +103,29 @@ def prepare(root: Path) -> tuple[Path, Path, Path]:
     return repo, home, state
 
 
+# The published drafts, and the image each one's reason ends with.
+DRAFTS = {"browser-disposable": "arch-browser", "server-debian": "debian-server",
+          "svc-jellyfin": "debian-server", "workstation-dev-standard": "arch-dev-standard"}
+
+
+def check_blocked(repo: Path, by_id: dict[str, dict]) -> None:
+    """The plan lists every Template; a draft says why and resolves nothing."""
+    published = {path.stem for path in (repo / "templates").glob("*.yml")}
+    require(set(by_id) == published, f"the plan lists {sorted(by_id)}, the repository has {sorted(published)}")
+    drafts = {name for name in published
+              if yaml.safe_load((repo / f"templates/{name}.yml").read_text())["status"] == "draft"}
+    require(drafts == set(DRAFTS), f"the drafts changed: {sorted(drafts)}")
+    for name, image in DRAFTS.items():
+        entry = by_id[name]
+        written = yaml.safe_load((repo / f"templates/{name}.yml").read_text())["draft_reason"]
+        require(entry["creatable"] is False, f"{name} is a draft and can be created: {entry}")
+        require(entry["blocked_reason"] == f"{written} Image {image}: not built.",
+                f"{name} does not say what it waits for: {entry['blocked_reason']!r}")
+        # Its image has no size yet, so nothing it would give is known.
+        require(entry["profiles"] == {} and entry["custom"] is None and entry["resource_profiles"] == [],
+                f"{name} is blocked and still offers resources: {entry}")
+
+
 def check_plan(repo: Path, home: Path) -> None:
     plan = creation_plan(repo, home=home, cpu_count=8)
     require(plan["schema"] == 1 and plan["host"] == {"vcpus": 8}, f"bad plan header: {plan}")
@@ -110,9 +135,7 @@ def check_plan(repo: Path, home: Path) -> None:
             "the plan carries key material; the shell needs only the fingerprint")
     by_id = {entry["id"]: entry for entry in plan["templates"]}
 
-    # server-debian is a draft until debian-server carries the agent: a
-    # Template that is not ready is never offered for creation.
-    require("server-debian" not in by_id, "a draft Template was offered for creation")
+    check_blocked(repo, by_id)
     server = by_id["server-arch"]
     require(server["creatable"] and server["provision"] == {"profile_playbook": None, "password": False},
             f"server Template not offered as SSH-only: {server}")
@@ -180,7 +203,7 @@ def check_plan(repo: Path, home: Path) -> None:
                 f"{name} is not provisioned by its own profile: {games['provision']}")
 
     sizes = {name: (entry["profiles"], entry["custom"]["disk_gib_min"]) for name, entry in by_id.items()
-             if name != "workstation-unreviewed"}
+             if name != "workstation-unreviewed" and name not in DRAFTS}
     require(set(sizes) == set(SIZES), f"the ready Templates changed: {sorted(sizes)}")
     for name, expected in SIZES.items():
         require(sizes[name] == expected, f"{name} sizes: {sizes[name]}, not {expected}")
@@ -189,8 +212,8 @@ def check_plan(repo: Path, home: Path) -> None:
     require(not blocked["creatable"] and "no reviewed profile playbook" in blocked["blocked_reason"],
             f"an unreviewed workstation Template was offered: {blocked}")
 
-    require(creation_plan(repo, home=home, cpu_count=512)["templates"][0]["custom"]["vcpus_max"] == 256,
-            "vCPU limit exceeds the factory's")
+    wide = {entry["id"]: entry for entry in creation_plan(repo, home=home, cpu_count=512)["templates"]}
+    require(wide["server-arch"]["custom"]["vcpus_max"] == 256, "vCPU limit exceeds the factory's")
     refuses(lambda: creation_plan(repo, home=home, cpu_count=0), Unavailable, "CPU count")
 
 
@@ -233,6 +256,51 @@ def check_key_refusals(root: Path, repo: Path) -> None:
     target.write_text(KEY_LINE)
     (home / ".ssh/hyperlab_ed25519.pub").symlink_to(target)
     refuses(lambda: guest_key(home), Unavailable, "symbolic link")
+
+
+UNREADABLE = "The guest key ~/.ssh/hyperlab_ed25519.pub cannot be read"
+
+
+def check_unreadable_key(root: Path, repo: Path) -> None:
+    """A key that cannot be read is a sentence, without errno or a full path."""
+    def judge(home: Path, label: str) -> None:
+        refuses(lambda: guest_key(home), Unavailable, UNREADABLE)
+        plan = creation_plan(repo, home=home, cpu_count=4)
+        require(plan["guest_key"] == {"available": False, "path": "~/.ssh/hyperlab_ed25519.pub",
+                                      "fingerprint": None, "reason": UNREADABLE},
+                f"{label}: {plan['guest_key']}")
+        for entry in plan["templates"]:
+            require(not entry["creatable"] and entry["blocked_reason"].startswith("The guest key ~/"),
+                    f"{label}: {entry['id']} does not name the key: {entry['blocked_reason']!r}")
+            if entry["id"] in DRAFTS:
+                require(f"Image {DRAFTS[entry['id']]}: not built." in entry["blocked_reason"],
+                        f"{label}: {entry['id']} lost what it waits for: {entry['blocked_reason']!r}")
+        text = json.dumps(plan)
+        require("/home/" not in text and str(home) not in text and "Errno" not in text,
+                f"{label}: the plan repeats a path of this host: {text}")
+
+    home = root / "guest/home/unreadable"
+    (home / ".ssh").mkdir(parents=True)
+    key = home / ".ssh/hyperlab_ed25519.pub"
+    key.write_text(KEY_LINE + "\n")
+
+    # The read itself fails with the full path in its message, as root too.
+    def denied(self: Path) -> bytes:
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(self))
+
+    with mock.patch.object(Path, "read_bytes", denied):
+        judge(home, "a refused read")
+    if os.geteuid() != 0:
+        # As root a mode-000 file and directory are readable; the case above
+        # covers root.
+        key.chmod(0)
+        judge(home, "a key of mode 000")
+        key.chmod(0o600)
+        (home / ".ssh").chmod(0)
+        try:
+            judge(home, "a directory of mode 000")
+        finally:
+            (home / ".ssh").chmod(0o700)
 
 
 def inventory_argv(machine: str) -> list[str]:
@@ -701,6 +769,7 @@ def main() -> int:
         check_games_disk(repo, state, "gaming-clean", "games")
         check_games_disk(repo, state, "gaming-dirty", "mods")
         check_key_refusals(root, repo)
+        check_unreadable_key(root, repo)
         check_inventory_never_escalates()
         check_steps(repo, home, state)
         check_projection(root, repo, home, state)

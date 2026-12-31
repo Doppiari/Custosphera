@@ -10,6 +10,11 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-31
 
+- **Changed:** **New Machine** now lists every Template. The ones that cannot be used yet are
+  under **Not available yet**, dimmed, each with what it waits for, instead of being left out.
+  This passes the automated tests; it has not been seen on a laptop yet.
+- **Fixed:** when the SSH key for Machines cannot be read, **New Machine** says so in a sentence
+  that names the key, and no longer shows a system error with the full path of your home folder.
 - **Added:** the firewall rule that keeps Machines off the home network is now also tested by
   sending real packets through it, in a throwaway network namespace, where the system allows
   one. Where it does not, the test says that it did not run.

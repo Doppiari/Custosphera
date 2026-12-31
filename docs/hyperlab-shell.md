@@ -934,14 +934,18 @@ The bounded subprocess and retained lifecycle boundary are proposed in
 **New Machine** in the Machines header replaces the inventory with the
 Create view ([ADR 0017](adr/0017-shell-machine-creation.md)). It reads
 `privatestack-machine-actions create-plan` each time it opens, and shows
-only what the Machine factory allows: the ready Templates, the lifecycles
+only what the Machine factory allows: the Templates, the lifecycles
 (permanent, or disposable where the Template allows it, see
 [ADR 0018](adr/0018-disposable-discards-on-stop.md)) and networks of the
 chosen Template, its resource profiles with what each resolves to, and
 for custom resources the limits they are checked against (memory floor of
 the image, vCPUs up to the host's, disk at least the sealed image, or the
-smallest disk the Template asks for when that is larger). A
-Template that cannot be created stays visible, disabled, with the reason.
+smallest disk the Template asks for when that is larger). The
+Templates that cannot be created now come after the others, under **Not
+available yet**: dimmed, impossible to choose, each with what it waits for.
+A draft says it in its own words and then names its image, `not built` or
+`not sealed`. When the host's guest key is missing or cannot be read, every
+Template is there and says so first.
 
 `ShellState` validates the plan and turns the form into positional values;
 the view submits nothing else. The bridge checks the request against the

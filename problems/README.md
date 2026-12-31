@@ -832,5 +832,8 @@ proof.
 - [A running Machine changed GPU shape between checks](running-gpu-choice.md).
   Start now compares the requested shape with both observations, even when
   the receipt stays the same.
+- [An unreadable guest key put the home path on the Create page](unreadable-guest-key-showed-the-home-path.md).
+  The key check let the error of the read itself through, and its text holds
+  the full path. It is now a sentence like every other refusal of the key.
 
 Author: [importriri](https://github.com/importriri).

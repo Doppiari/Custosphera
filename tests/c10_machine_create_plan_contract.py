@@ -488,9 +488,19 @@ def check_plan_matches_factory(lab: Lab) -> None:
     plan = lab.ok("machine", "create-plan")
     require(plan["guest_key"]["available"] is True and plan["guest_key"]["fingerprint"] == KEY_FINGERPRINT,
             f"the plan does not report the guest key's fingerprint: {plan['guest_key']}")
-    ready = sorted(entry["id"] for entry in template_catalog(lab.repo) if entry["ready"])
-    offered = {entry["id"]: entry for entry in plan["templates"]}
+    catalog = {entry["id"]: entry for entry in template_catalog(lab.repo)}
+    ready = sorted(name for name, entry in catalog.items() if entry["ready"])
+    listed = {entry["id"]: entry for entry in plan["templates"]}
+    require(len(plan["templates"]) == len(listed) and sorted(listed) == sorted(catalog),
+            f"the plan lists {sorted(listed)}, the factory has {sorted(catalog)}")
+    offered = {name: entry for name, entry in listed.items() if entry["creatable"]}
     require(sorted(offered) == ready and ready, f"the plan offers {sorted(offered)}, the factory has {ready} ready")
+    for name in sorted(set(listed) - set(offered)):
+        require(listed[name]["blocked_reason"] == catalog[name]["blocked_reason"] != "",
+                f"{name}: the plan's reason is not the catalogue's: {listed[name]['blocked_reason']!r}")
+        before = lab.snapshot()
+        result = lab.cli("machine", "create", name, "plan-draft")
+        require(result.returncode != 0 and lab.snapshot() == before, f"the factory created from the blocked {name}")
 
     serial = 0
     for template_id, entry in offered.items():
@@ -653,6 +663,14 @@ def check_bridge(lab: Lab) -> None:
             f"a refused projection left a record on a fresh registry: {records}")
     require((spec / "srv-01.yml").read_text() == "stale: true\n", "a stale spec was changed")
     (spec / "srv-01.yml").unlink()
+
+    # A Template the plan lists as blocked goes no further than the bridge,
+    # which answers with the plan's own reason.
+    result = attempt("server-debian", "srv-02", "permanent", "dev", "balanced")
+    require(result.startswith("refused: Waits for the debian-server image")
+            and result.endswith("Image debian-server: not built.")
+            and calls == [("machine", "create-plan")] and not launched,
+            f"a blocked Template was not refused with its reason: {result} {calls}")
 
     result = attempt("server-arch", "srv-02", "permanent", "dev", "balanced")
     require(result == "launched" and launched == [("machine.provision", "srv-02")],

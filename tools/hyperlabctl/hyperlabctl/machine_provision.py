@@ -40,6 +40,7 @@ from .machine_factory import (
     _repo_root,
     _resource_values,
     custom_limits,
+    join_reasons,
     os_label,
     project_vm_spec,
     read_generated_spec,
@@ -89,11 +90,18 @@ def guest_key(home: Path) -> dict[str, str]:
     Every refusal names what is wrong and never repeats the file's content.
     """
     path = Path(home) / GUEST_KEY
-    if path.is_symlink():
-        raise Unavailable(f"the guest key ~/{GUEST_KEY} is a symbolic link")
-    if not path.is_file():
-        raise Unavailable(f"the guest key ~/{GUEST_KEY} is missing")
-    data = path.read_bytes()
+    try:
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            raise Unavailable(f"the guest key ~/{GUEST_KEY} is a symbolic link")
+        if not stat.S_ISREG(mode):
+            raise Unavailable(f"the guest key ~/{GUEST_KEY} is missing")
+        data = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise Unavailable(f"the guest key ~/{GUEST_KEY} is missing") from exc
+    except OSError as exc:
+        # The error's own text holds the full path; the shell shows this one.
+        raise Unavailable(f"The guest key ~/{GUEST_KEY} cannot be read") from exc
     if len(data) > GUEST_KEY_LIMIT:
         raise ContractError(f"~/{GUEST_KEY} is too large to be one public key")
     text = data.decode("ascii", "replace")
@@ -136,6 +144,12 @@ def _provision(template_id: str, workspace: str) -> dict[str, Any]:
 
 
 def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[str, Any]:
+    """Every Template, with what a Machine from it may be.
+
+    One the factory would refuse is listed too, not creatable and with the
+    reason. When its Template or image is not ready it resolves no resources:
+    the image has no reviewed size to resolve them from.
+    """
     root = _repo_root(repo_root)
     if not isinstance(cpu_count, int) or cpu_count < 1:
         raise Unavailable("the host CPU count is unknown")
@@ -144,30 +158,33 @@ def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[
         key = guest_key(home)
         key_entry = {"available": True, "path": key["path"], "fingerprint": key["fingerprint"],
                      "reason": ""}
-    except (Unavailable, ContractError, OSError) as exc:
+    except (Unavailable, ContractError) as exc:
         key_entry = {"available": False, "path": f"~/{GUEST_KEY}", "fingerprint": None,
                      "reason": str(exc)}
 
     templates = []
     for entry in template_catalog(root):
-        if not entry["ready"]:
-            continue
         image = _image(root, entry["image"]["id"])
         smallest_disk = entry["minimum_disk_gib"]
+        resource_profiles = entry["resource_profiles"] if entry["ready"] else []
         profiles = {}
-        for profile in entry["resource_profiles"]:
+        for profile in resource_profiles:
             if profile != "custom":
                 profiles[profile] = _resource_values(image, profile, memory_mb=None,
                                                      vcpus=None, disk_gib=None,
                                                      minimum_disk_gib=smallest_disk)
         custom = None
-        if "custom" in entry["resource_profiles"]:
+        if "custom" in resource_profiles:
             # The same bounds the factory holds a custom request to.
             custom = custom_limits(image, minimum_disk_gib=smallest_disk, cpu_count=cpu_count)
         provision = _provision(entry["id"], entry["presentation"]["workspace_profile"])
-        blocked = provision.pop("blocked_reason", None)
-        if blocked is None and not key_entry["available"]:
-            blocked = key_entry["reason"]
+        unreviewed = provision.pop("blocked_reason", None)
+        # The key first: it is the one the operator can mend on this host.
+        blocked = [] if key_entry["available"] else [key_entry["reason"]]
+        if not entry["ready"]:
+            blocked.append(entry["blocked_reason"])
+        elif unreviewed is not None:
+            blocked.append(unreviewed)
         templates.append({
             "id": entry["id"],
             "display_name": entry["display_name"],
@@ -180,14 +197,14 @@ def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[
             "device_capability": entry["defaults"]["device_capability"],
             "network_profiles": entry["network_profiles"],
             "default_network": entry["defaults"]["network_profile"],
-            "resource_profiles": entry["resource_profiles"],
+            "resource_profiles": resource_profiles,
             "default_resource_profile": entry["defaults"]["resource_profile"],
             "profiles": profiles,
             "custom": custom,
             "looking_glass_mode": entry["presentation"]["looking_glass_mode"],
             "provision": provision,
-            "creatable": blocked is None,
-            "blocked_reason": blocked or "",
+            "creatable": not blocked,
+            "blocked_reason": join_reasons(blocked),
         })
 
     return {

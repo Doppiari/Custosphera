@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import host_quickshell_runtime_contract as runtime
 
@@ -26,13 +27,18 @@ from hyperlabctl.machine_provision import creation_plan  # noqa: E402
 VIEW = ROOT / "roles/host_desktop_common/files/quickshell/hyperlab/CreateMachineView.qml"
 
 
-def real_plan() -> dict:
+def real_plan(*, readable: bool = True) -> dict:
     blob = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))).decode()
     with tempfile.TemporaryDirectory() as temporary:
         home = Path(temporary)
         (home / ".ssh").mkdir()
         (home / ".ssh/hyperlab_ed25519.pub").write_text(f"ssh-ed25519 {blob} fixture\n")
-        plan = creation_plan(ROOT, home=home, cpu_count=8)
+        if readable:
+            plan = creation_plan(ROOT, home=home, cpu_count=8)
+        else:
+            # A refused read, also when the check runs as root.
+            with mock.patch.object(Path, "read_bytes", side_effect=PermissionError(13, "Permission denied")):
+                plan = creation_plan(ROOT, home=home, cpu_count=8)
     return {"phase": "create-plan", "plan": plan}
 
 
@@ -51,8 +57,6 @@ SERVER = OPEN + """
                   "the form showed before a Template was chosen");
             check(sharedState.createProblem({template: ""}) === "Choose a Template",
                   "a request without a Template was not explained");
-            check(window.find(workspaceSurface, "createTemplate-server-debian") === null,
-                  "a draft Template was offered");
             const arch = window.find(workspaceSurface, "createTemplate-server-arch");
             check(arch !== null && arch.enabled, "server-arch is not offered");
             arch.activated();
@@ -132,6 +136,99 @@ WORKSTATION = OPEN + """
             check(window.find(workspaceSurface, "createSubmit").enabled, "a workstation request was refused");
 """
 
+# Whether these words are drawn whole somewhere in an item.
+SHOWS = """
+            function shows(item, words) {
+                if (!item || item.visible === false) return false;
+                if (item.text === words) return !item.truncated && item.contentWidth <= item.width + 0.5;
+                return Array.from(item.children || []).some(child => shows(child, words));
+            }
+"""
+
+# The real plan's own words: what every blocked Template must show.
+BLOCKED = OPEN + SHOWS + """
+            function top(item) { return item.mapToItem(null, 0, 0).y; }
+            // Positions and wrapped lines are read once the layout has settled.
+            settleTimer.callback = function() {
+                const plan = @@PLAN@@.plan.templates;
+                const card = entry => window.find(workspaceSurface, "createTemplate-" + entry.id);
+                const ready = plan.filter(entry => entry.creatable);
+                const blocked = plan.filter(entry => !entry.creatable);
+                const done = () => Qt.exit(window.firstFailure < 0 ? 0 : @@BASE@@ + window.firstFailure);
+                check(ready.length > 0 && blocked.length > 0,
+                      "the plan has not both ready and blocked Templates");
+                check(window.find(workspaceSurface, "createProblem").text === "Choose a Template",
+                      "a Template was chosen before the operator chose one");
+
+                const heading = window.find(workspaceSurface, "createBlockedHeading");
+                check(heading !== null && heading.visible && heading.label === "Not available yet",
+                      "the blocked Templates have no heading of their own");
+                check(plan.every(entry => card(entry) !== null), "a Template of the plan is not listed");
+                if (window.firstFailure >= 0) { done(); return; }
+                for (const entry of ready)
+                    check(card(entry).enabled && card(entry).opacity === 1
+                          && top(card(entry)) + card(entry).height <= top(heading),
+                          "a ready Template is not above the blocked ones");
+                for (const entry of blocked) {
+                    const item = card(entry);
+                    check(item.visible && item.height > 0, "a blocked Template is not listed");
+                    check(top(item) >= top(heading) + heading.height, "a blocked Template is not under its heading");
+                    check(!item.enabled && item.opacity < 1, "a blocked Template is not dimmed");
+                    check(entry.blocked_reason.length > 0 && shows(item, entry.blocked_reason)
+                          && item.Accessible.description === entry.blocked_reason,
+                          "a blocked Template does not say what it waits for");
+                    check(!shows(item, "Server · SSH only · " + entry.os), "a Template that is not ready is called an SSH server");
+                    // By pointer or keyboard, and also past the control itself.
+                    item.activate();
+                    item.activated();
+                    check(!item.selected && !item.activeFocusOnTab
+                          && window.find(workspaceSurface, "createProblem").text === "Choose a Template"
+                          && !window.find(workspaceSurface, "createSubmit").enabled,
+                          "a blocked Template could be selected");
+                    check(sharedState.createArguments({template: entry.id, name: "srv-09", lifecycle: entry.default_lifecycle,
+                              network: entry.default_network, profile: "balanced", memory: "", vcpus: "", disk: ""}) === null,
+                          "a request for a blocked Template could be built");
+                }
+
+                // A chosen Template stays chosen when a blocked one is pressed.
+                card(ready[0]).activated();
+                window.find(workspaceSurface, "createName").text = "srv-09";
+                check(card(ready[0]).selected && window.find(workspaceSurface, "createSubmit").enabled,
+                      "a ready Template could not be chosen beside the blocked ones");
+                card(blocked[0]).activated();
+                check(card(ready[0]).selected && !card(blocked[0]).selected
+                      && window.find(workspaceSurface, "createSubmit").enabled,
+                      "pressing a blocked Template changed the chosen one");
+                check(sharedMachineActions.created.length === 0, "a blocked Template reached the bridge");
+                done();
+            };
+            settleTimer.restart();
+            return;
+"""
+
+# The real plan of a host whose guest key cannot be read: nothing is ready.
+NO_KEY = OPEN + SHOWS + """
+            check(sharedState.createPlan.templates.length === @@PLAN@@.plan.templates.length
+                  && sharedState.createPlan.templates.every(entry => !entry.creatable
+                         && entry.blockedReason.startsWith("The guest key ~/")),
+                  "a Template does not say that the guest key cannot be read");
+            check(window.find(workspaceSurface, "createBlockedHeading").visible
+                  && !window.find(workspaceSurface, "createReadyTemplates").visible,
+                  "an empty list of ready Templates is still drawn");
+            check(shows(window.find(workspaceSurface, "createTemplate-server-arch"), "Server · SSH only · Arch Linux"),
+                  "a ready Template lost what it is because the guest key cannot be read");
+            window.find(workspaceSurface, "createTemplate-server-arch").activated();
+            check(!window.find(workspaceSurface, "createTemplate-server-arch").selected
+                  && !window.find(workspaceSurface, "createSubmit").enabled,
+                  "a Template without a guest key could be selected");
+"""
+
+ALL_READY = OPEN + """
+            check(window.find(workspaceSurface, "createTemplate-server-arch").enabled
+                  && !window.find(workspaceSurface, "createBlockedHeading").visible,
+                  "the heading of the blocked Templates shows without any");
+"""
+
 DISPATCH = SERVER + """
             sharedMachineActions.createPhase = "dispatched";
             check(sharedSurfaces.selectedMachineId === "srv-arch-02",
@@ -171,7 +268,9 @@ def main() -> int:
             raise SystemExit("Create view contract: Qt 6 qmlscene is required")
         print("Create view contract: SKIPPED (Qt 6 qmlscene is not installed on this host)")
         return 0
-    plan = json.dumps(real_plan())
+    plan = real_plan()
+    ready = {**plan, "plan": {**plan["plan"], "templates": [
+        entry for entry in plan["plan"]["templates"] if entry["creatable"]]}}
     out_dir = runtime.OUT
     if out_dir:
         Path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -179,17 +278,22 @@ def main() -> int:
     try:
         inventory = runtime.machines(6)
         cases = [
-            ("create-server", 1920, 1080, SERVER),
-            ("create-custom", 1920, 1080, CUSTOM),
-            ("create-workstation", 1366, 768, WORKSTATION),
-            ("create-narrow", 800, 600, WORKSTATION),
-            ("create-dispatched", 1920, 1080, DISPATCH),
-            ("create-unavailable", 1920, 1080, UNAVAILABLE),
+            ("create-server", 1920, 1080, SERVER, plan),
+            ("create-custom", 1920, 1080, CUSTOM, plan),
+            ("create-workstation", 1366, 768, WORKSTATION, plan),
+            ("create-narrow", 800, 600, WORKSTATION, plan),
+            ("create-blocked", 1920, 1080, BLOCKED, plan),
+            ("create-blocked-narrow", 800, 600, BLOCKED, plan),
+            ("create-no-key", 1920, 1080, NO_KEY, real_plan(readable=False)),
+            ("create-all-ready", 1920, 1080, ALL_READY, ready),
+            ("create-dispatched", 1920, 1080, DISPATCH, plan),
+            ("create-unavailable", 1920, 1080, UNAVAILABLE, plan),
         ]
-        for name, width, height, body in cases:
+        for name, width, height, body, answer in cases:
             out = str(Path(out_dir) / f"{name}.png") if out_dir else ""
-            source, messages = runtime.scenario_source(
-                width, height, inventory, body.replace("@@PLAN@@", plan), out=out)
+            body = (body.replace("@@PLAN@@", json.dumps(answer))
+                    .replace("@@BASE@@", str(runtime.FAILURE_BASE)))
+            source, messages = runtime.scenario_source(width, height, inventory, body, out=out)
             runtime.run(runner, directory, name, source, messages)
     finally:
         shutil.rmtree(directory, ignore_errors=True)

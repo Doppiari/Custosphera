@@ -29,7 +29,8 @@ workstation password and the choice of the guest SSH key.
 Creation is split along the existing boundary.
 
 - **Plan.** `privatestack-machine-actions create-plan` returns
-  `hyperlabctl machine create-plan`: the ready Templates with what each one
+  `hyperlabctl machine create-plan`: every Template, the ones that cannot be
+  created now with the reason alone, and the ready ones with what each one
   allows (lifecycle, networks, resource profiles), the resources every
   profile resolves to, the custom limits (disk at least the sealed image,
   memory at least the image floor, vCPUs at most the host's), whether the

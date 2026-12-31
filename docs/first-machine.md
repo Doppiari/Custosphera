@@ -29,7 +29,8 @@ step's exit status. The Machine record and its spec stay: a failed
 provisioning is not a refused creation. The run leaves a receipt, so the
 Machine reads "Provisioning incomplete" until the steps are finished
 ([When provisioning stops](#when-provisioning-stops)). By hand the steps are
-these commands.
+these commands. The Templates that cannot be used yet are listed there too,
+under **Not available yet**, each with what it waits for.
 
 ## Before
 

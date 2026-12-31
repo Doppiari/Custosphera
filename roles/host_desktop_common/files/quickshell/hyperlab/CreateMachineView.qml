@@ -32,6 +32,11 @@ Item {
     readonly property var plan: view.shellState.createPlan
     readonly property var template: view.shellState.createTemplate(view.templateId)
 
+    readonly property var readyTemplates:
+        view.plan.templates.filter(entry => entry.creatable)
+    readonly property var blockedTemplates:
+        view.plan.templates.filter(entry => !entry.creatable)
+
     readonly property var form: ({
         "template": view.templateId,
         "name": nameInput.text,
@@ -66,6 +71,21 @@ Item {
             vcpuInput.text = String(Math.min(2, entry.custom.vcpusMax));
             diskInput.text = String(entry.custom.diskMin);
         }
+    }
+
+    // What a Machine from it is. A Template that is not ready resolves no
+    // resources, and without a password it is not called a server: it may be
+    // one, a service or a browser.
+    function templateSummary(entry) {
+        const kind = entry.password
+            ? "Workstation · desktop and password"
+            : (entry.resourceProfiles.length > 0 ? "Server · SSH only" : "");
+
+        return [
+            kind,
+            entry.device === "vfio" ? "dedicated GPU" : "",
+            entry.os
+        ].filter(part => part.length > 0).join(" · ");
     }
 
     function profileSummary(entry, name) {
@@ -114,6 +134,65 @@ Item {
     }
 
     Component.onCompleted: view.machineActions.requestCreatePlan()
+
+    // One Template: the ready ones and, dimmed and with their reason, the
+    // ones that cannot be created now.
+    Component {
+        id: templateCard
+
+        ShellControl {
+            required property var modelData
+
+            objectName: "createTemplate-" + modelData.id
+            width: Math.min(360, frame.bodyWidth)
+            height: templateText.implicitHeight + view.tokens.spaceLg * 2
+            tokens: view.tokens
+            theme: view.theme
+            enabled: modelData.creatable
+            selected: view.templateId === modelData.id
+            accessibleName: modelData.displayName
+            disabledReason: modelData.blockedReason
+
+            content: [
+                Column {
+                    id: templateText
+                    width: frame.bodyWidth > 360 ? 360 - view.tokens.controlPadding * 2
+                        : frame.bodyWidth - view.tokens.controlPadding * 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: view.tokens.spaceXs
+
+                    ShellLabel {
+                        width: parent.width
+                        tokens: view.tokens
+                        role: "heading"
+                        text: modelData.displayName
+                        color: view.theme.textPrimary
+                    }
+
+                    ShellLabel {
+                        width: parent.width
+                        tokens: view.tokens
+                        role: "meta"
+                        text: view.templateSummary(modelData)
+                        color: view.theme.textSecondary
+                        wrapMode: Text.Wrap
+                    }
+
+                    ShellLabel {
+                        width: parent.width
+                        visible: !modelData.creatable
+                        tokens: view.tokens
+                        role: "meta"
+                        text: modelData.blockedReason
+                        color: view.theme.semanticStatusColor("warn")
+                        wrapMode: Text.Wrap
+                    }
+                }
+            ]
+
+            onActivated: view.choose(modelData.id)
+        }
+    }
 
     WorkspaceFrame {
         id: frame
@@ -185,69 +264,34 @@ Item {
                 }
 
                 Flow {
+                    objectName: "createReadyTemplates"
                     width: parent.width
                     spacing: view.tokens.cardGap
+                    visible: view.readyTemplates.length > 0
 
                     Repeater {
-                        model: view.plan.templates
+                        model: view.readyTemplates
+                        delegate: templateCard
+                    }
+                }
 
-                        delegate: ShellControl {
-                            required property var modelData
+                SectionHeader {
+                    objectName: "createBlockedHeading"
+                    width: parent.width
+                    visible: view.blockedTemplates.length > 0
+                    tokens: view.tokens
+                    theme: view.theme
+                    label: "Not available yet"
+                }
 
-                            objectName: "createTemplate-" + modelData.id
-                            width: Math.min(360, frame.bodyWidth)
-                            height: templateText.implicitHeight + view.tokens.spaceLg * 2
-                            tokens: view.tokens
-                            theme: view.theme
-                            enabled: modelData.creatable
-                            selected: view.templateId === modelData.id
-                            accessibleName: modelData.displayName
-                            disabledReason: modelData.blockedReason
+                Flow {
+                    width: parent.width
+                    spacing: view.tokens.cardGap
+                    visible: view.blockedTemplates.length > 0
 
-                            content: [
-                                Column {
-                                    id: templateText
-                                    width: frame.bodyWidth > 360 ? 360 - view.tokens.controlPadding * 2
-                                        : frame.bodyWidth - view.tokens.controlPadding * 2
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: view.tokens.spaceXs
-
-                                    ShellLabel {
-                                        width: parent.width
-                                        tokens: view.tokens
-                                        role: "heading"
-                                        text: modelData.displayName
-                                        color: view.theme.textPrimary
-                                    }
-
-                                    ShellLabel {
-                                        width: parent.width
-                                        tokens: view.tokens
-                                        role: "meta"
-                                        text:
-                                            (modelData.password
-                                                ? "Workstation · desktop and password"
-                                                : "Server · SSH only")
-                                            + (modelData.device === "vfio" ? " · dedicated GPU" : "")
-                                            + (modelData.os.length > 0 ? " · " + modelData.os : "")
-                                        color: view.theme.textSecondary
-                                        wrapMode: Text.Wrap
-                                    }
-
-                                    ShellLabel {
-                                        width: parent.width
-                                        visible: !modelData.creatable
-                                        tokens: view.tokens
-                                        role: "meta"
-                                        text: modelData.blockedReason
-                                        color: view.theme.semanticStatusColor("warn")
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            ]
-
-                            onActivated: view.choose(modelData.id)
-                        }
+                    Repeater {
+                        model: view.blockedTemplates
+                        delegate: templateCard
                     }
                 }
             }
