@@ -10897,6 +10897,33 @@ Guard stays green in both: it reads names, not the count. The answers with a
 chain listed twice are made up; no kernel was seen to give one. These
 observations are software verification only.
 
+### A kernel drops the packets
+
+"Kernel" is `python tests/lab_isolation_kernel_contract.py`, which loads the
+shipped render in a throwaway network namespace and sends packets through it.
+Run on 2026-12-31 on a kernel that allows user namespaces, one break at a time;
+the file was copied first and restored from the copy. The first seven breaks
+are in `roles/lab_isolation/templates/lab-isolation.nft.j2`, the others in the
+contract. Each diagnostic follows `Lab isolation kernel contract: FAIL - `.
+
+| Mutation | Break | Observed |
+| --- | --- | --- |
+| `replies-not-accepted` | The established/related accept of `home_network` is deleted. | Red: `a published service does not answer: 192.168.1.20:8096 gave 'timeout'` |
+| `home-range-removed` | `192.168.0.0/16` leaves `nonpublic_v4`. | Red: `dirty is not kept off the home network: 192.168.1.1:8080 gave 'connected router'` |
+| `sets-not-flushed` | The two `flush set` lines are deleted. | Red: `a reload kept an address the file does not list: 198.51.100.7:8080 gave 'timeout'` |
+| `all-guest-networks` | `home_network` loops over `lab_isolation_guest_networks`. | Red: `the nested lab's network changed: 192.168.1.1:8080 gave 'timeout'` |
+| `host-drop-removed` | The last drop of each network in `input` is deleted. | Red: `the input chain does not have exactly one counted drop for virbr-dirty` |
+| `dns-not-accepted` | The accept of UDP port 53 in `input` is deleted. | Red: `dirty lost its own gateway's DNS: 10.10.2.1:53 gave 'timeout'` |
+| `dropped-elsewhere` | An uncounted drop of 192.168.1.1 stands before the `ip daddr` drop. | Red: `192.168.1.1:8080 timed out, but the drop in the home_network chain counted no packet` |
+| `product-error-not-run` | A ruleset that does not load gives NOT RUN. | Red: `not red (the rendered ruleset does not load): NOT RUN - ...` |
+| `root-not-run` | A missing tool gives NOT RUN under uid 0 too. | Red: `not red (root can always run this contract): NOT RUN - missing unshare, nsenter, ip, nft` |
+| `host-passes-guard` | The modes that change the network accept any user map that starts at root. | Red: `the host passes for a namespace` |
+| `drop-not-counted` | A drop that counted no packet is accepted. | Green: on the shipped rules the drop does count. `dropped-elsewhere` is the break that needs this check |
+
+A packet expected to pass is awaited for 20 seconds, so a red of that kind takes
+about 25. The restored tree is green in about 6. These observations are software
+verification only.
+
 ## A network's port isolation is compared
 
 The contract is `python tests/network_port_isolation_contract.py`, which runs

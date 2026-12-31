@@ -10,6 +10,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-31
 
+- **Added:** the firewall rule that keeps Machines off the home network is now also tested by
+  sending real packets through it, in a throwaway network namespace, where the system allows
+  one. Where it does not, the test says that it did not run.
 - **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
   longer the home network: the router, phones, printers and anything else at a private
   address. A service published to the home network still answers. The check before a
