@@ -798,6 +798,9 @@ def whole_answer(client):
                     parts.append(part)
                     if not part:
                         pending.unregister(key.fileobj)
+        # The wait for the last event can end later than it was asked to.
+        if time.monotonic() >= until:
+            raise ValueError("the compositor did not answer in time")
     finally:
         os.close(ended)
     return b"".join(parts)

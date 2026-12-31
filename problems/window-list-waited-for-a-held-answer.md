@@ -52,7 +52,9 @@ is free for others once the process has been waited for. Python's
 `communicate()` waits before it returns, and before it reports an interrupt, so
 a kill after it could in principle reach another group. The adapter reads the
 answer itself and sees the end of the client through a pidfd, which does not
-wait for it; it kills the group and only then waits.
+wait for it; it kills the group and only then waits. It looks at the time once
+more after the last event of the answer, as `communicate()` does, because the
+wait for an event can end a little later than it was asked to.
 
 The client no longer gets the error output of the command either. A process
 that kept only that open did not hold the adapter, but it held whoever read
@@ -71,6 +73,11 @@ leaves a process that holds its answer, its errors or nothing, and an interrupt
 after the client has ended. Each process left in the group must have ended. One
 that leaves the group is not killed; the contract requires only that the command
 does not wait for it, and ends it itself.
+
+The last event of an answer comes 0.4 milliseconds before the limit, which
+gives a list, and 0.4 milliseconds after it, which does not. It is the end of the
+output once and the end of the client once. The contract moves the adapter's
+clock there, so the speed of the computer changes nothing.
 
 The contract adopts what the commands leave behind, so it can tell an ended
 process that nobody has waited for from a running one, and signals only its own

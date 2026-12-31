@@ -52,6 +52,7 @@ BRIDGE = "/usr/local/bin/privatestack-surface-provenance"
 ASKING = "ASKING_SECONDS = 0.9\n"
 PR_SET_CHILD_SUBREAPER = 36
 COMPOSITOR = "COMPOSITOR_SECONDS = 0.7\n"
+LIMIT = float(COMPOSITOR.split()[-1])
 
 FIELDS = {"workspace", "x", "y", "width", "height", "state", "machine", "network", "reason", "asked_ms"}
 NOBODY = {"machine": None, "network": None}
@@ -117,6 +118,28 @@ def noted_killpg(number, sent):
 os.waitpid, os.waitid, os.killpg = noted_waitpid, noted_waitid, noted_killpg
 """
 
+# With LAST_EVENT, the adapter's clock stands still. Only the last event of an
+# answer moves it, by that many seconds; the file tells the compositor that
+# nothing else is waited for.
+CLOCK = """
+if "LAST_EVENT" in os.environ:
+    import selectors, time
+    now = 1000.0
+
+    class Events(selectors.DefaultSelector):
+        def select(self, timeout=None):
+            global now
+            last = len(self.get_map()) == 1
+            if last:
+                open({last!r}, "w").close()
+            ready = super().select(20)
+            if last:
+                now += float(os.environ["LAST_EVENT"])
+            return ready
+
+    time.monotonic, selectors.DefaultSelector = lambda: now, Events
+"""
+
 
 def require(ok: bool, message: str) -> None:
     if not ok:
@@ -141,8 +164,10 @@ class Desk:
         self.answers = scratch / "answers.json"
         self.left = scratch / "left"
         self.numbers = scratch / "numbers"
+        self.last = scratch / "last"
         (scratch / "python").mkdir()
-        (scratch / "python/sitecustomize.py").write_text(NUMBERS.format(log=str(self.numbers)))
+        (scratch / "python/sitecustomize.py").write_text(
+            NUMBERS.format(log=str(self.numbers)) + CLOCK.format(last=str(self.last)))
         self.bridge = scratch / "bridge"
         self.adapter = scratch / "adapter"
         source = ADAPTER.read_text(encoding="utf-8")
@@ -675,6 +700,31 @@ def check_dead(desk: Desk) -> None:
     desk.compositor()
 
 
+def check_late(desk: Desk) -> None:
+    """A whole answer is refused when its last event comes after the limit.
+
+    The wait for an event can end later than it was asked to. The clock is the
+    contract's, so how fast this computer is changes nothing.
+    """
+    desk.show([window(1)])
+    wait = f'until [[ -e "{desk.last}" ]]; do sleep 0.02; done'
+    for what, after in {"whose output is closed last": f"{{ {wait}; }} &",
+                        "whose client ends last": f"exec >&-; {wait}"}.items():
+        desk.compositor(clients=f'cat "{desk.scratch}/clients"; {after}')
+        for seconds in (LIMIT - 0.0004, LIMIT + 0.0004):
+            desk.last.unlink(missing_ok=True)
+            result, _ = desk.run(LAST_EVENT=str(seconds))
+            told = f"contract 4: a compositor {what}, after {seconds:.4f} s,"
+            require(desk.last.exists(), f"{told} had no last event")
+            if seconds < LIMIT:
+                proper = result.returncode == 0 and len(json.loads(result.stdout)["windows"]) == 1
+            else:
+                proper = result.returncode != 0 and result.stdout == "" and "no window list" in result.stderr
+            require(proper, f"{told} gives {result.returncode} and {result.stdout!r}")
+            desk.own_numbers(what)
+    desk.compositor()
+
+
 def check_interrupted(desk: Desk) -> None:
     """An interrupt while a process of a client that has ended holds the answer.
 
@@ -794,7 +844,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="custosphera-windows-") as name:
         desk = Desk(Path(name))
         for check in (check_fixture, check_places, check_names, check_unproven, check_time, check_expiry, check_dead,
-                      check_interrupted, check_bound, check_sway):
+                      check_late, check_interrupted, check_bound, check_sway):
             check(desk)
     print("Compositor windows list contract: OK")
     return 0
