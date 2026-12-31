@@ -359,9 +359,13 @@ Qualification also requires the preserved Sfere acceptance gates.
 
 - In [milestone 8](roadmap.md#8-vm-lifecycle-and-control-center-m10-m11),
   review the Sfere map, network sphere shader, Sfere seal and seal live layer.
+  Their page was removed on 2026-12-30, so these gates cannot be observed now
+  and stay pending.
 - In [milestone 11](roadmap.md#11-visual-provenance-and-trust-model),
-  review that Nitro's seal and Machines band show the declared networks
-  after a host apply with default variables.
+  review that Nitro's Machines band shows the declared networks after a host
+  apply with default variables. The gate also asks for the seal, which left
+  with the same page: that half cannot be observed now, and the gate stays
+  pending like the four above.
 
 | v3 campaigns | Four V1 sections | Preserved Sfere acceptance | Qualification receipt | V1 qualification |
 | --- | --- | --- | --- | --- |

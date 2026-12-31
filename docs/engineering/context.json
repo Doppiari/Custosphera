@@ -312,7 +312,7 @@
       ]
     },
     "interactive-map": {
-      "summary": "Trace the approved Interactive Map through host inventory, topology and native workspace navigation",
+      "summary": "Trace the approved Interactive Map through host inventory and topology",
       "inputs": [
         "platform:docs/engineering/design-handoff.md",
         "platform:tools/interactive-map/README.md"
@@ -321,8 +321,7 @@
         "platform:roles/host_desktop_common/files/quickshell/hyperlab/InteractiveMapSurface.qml",
         "platform:roles/host_desktop_common/files/quickshell/hyperlab/interactive-map/model.js",
         "platform:roles/host_desktop_common/files/quickshell/hyperlab/interactive-map/MapView.qml",
-        "platform:roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml",
-        "platform:roles/host_desktop_common/files/quickshell/hyperlab/WorkspaceSurface.qml"
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml"
       ],
       "contracts": [
         "platform:docs/adr/0042-network-device-machine.md",
@@ -330,8 +329,7 @@
       ],
       "checks": [
         "platform:tools/interactive-map/tests/tst_map.qml",
-        "platform:tests/sfere_view_contract.py",
-        "platform:tests/sfere_live_layer_contract.py"
+        "platform:tests/shell_inventory_rates_contract.py"
       ],
       "gates": [
         "platform:release/acceptance.v3.yml"

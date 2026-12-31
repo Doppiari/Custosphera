@@ -24,7 +24,7 @@ readonly script_dir root
 readonly media="${root}/docs/media"
 readonly limit=600000
 readonly -a images=(machines.png tour.gif)
-readonly -a pages=(sfere machines create workbench)
+readonly -a pages=(machines create workbench devices)
 work=""
 # This run's own folder, beside the images: a rename inside it is one step.
 staging=""

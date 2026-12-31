@@ -185,6 +185,7 @@ SECOND_DISK = ('    <disk type="file" device="disk">\n      <driver name="qemu" 
                '      <target dev="vdb" bus="virtio"/>\n    </disk>\n')
 TARGET = '      <target dev="vda" bus="virtio"/>\n'
 ADDRESS = '      <address type="pci" domain="0x0000" bus="0x04" slot="0x00" function="0x0"/>\n'
+MODEL = '      <model type="virtio"/>\n'
 PENDING = "no pending disk expansion"
 JOURNAL_READ = ["-k", "--after-cursor=s=fixture;i=0", "--no-pager", "-o", "json", "--output-fields=MESSAGE",
                 "--grep=oom-kill:|Out of memory: Killed process"]
@@ -194,6 +195,13 @@ def disks(xml: str) -> list[tuple[str | None, ...]]:
     """Every disk of a domain document, in order: source and target."""
     return [(disk.get("device"), disk.find("source").get("file"), disk.find("target").get("dev"))
             for disk in ET.fromstring(xml).findall("./devices/disk")]
+
+
+def cable(xml: str, link: str) -> str:
+    """The same document with this link in its one interface, where libvirt writes it."""
+    if xml.count(MODEL) != 1:
+        raise AssertionError("the document has not one virtio interface")
+    return xml.replace(MODEL, f"{MODEL}      {link}\n") if link else xml
 
 
 OOM = (r"oom-kill:constraint=CONSTRAINT_NONE,global_oom,task_memcg=/machine.slice/"

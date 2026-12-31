@@ -1,6 +1,6 @@
 // HyperLab product workspace (V447-C9.3).
 //
-// Sfere, Machines, the Control Center and Diagnostics share one compositor-managed
+// Machines, the Control Center and Diagnostics share one compositor-managed
 // window, not a permanently mapped layer surface pretending to be an
 // application. It is opened deliberately, it takes keyboard focus like any
 // other window, it closes back to the quiet desktop, and the compositor
@@ -27,22 +27,7 @@ FloatingWindow {
 
     readonly property string view: workspace.shellSurfaces.workspaceView
 
-    function showMachine(identifier) {
-        machineStage.creating = false;
-        if (identifier.length > 0)
-            workspace.shellSurfaces.selectMachine(
-                identifier, workspace.shellState.machinesGeneration, false);
-        else
-            workspace.shellSurfaces.switchWorkspace("machines");
-    }
-
-    function openMachineFactory() {
-        workspace.shellSurfaces.switchWorkspace("machines");
-        machineStage.creating = true;
-    }
-
     readonly property var destinations: [
-        { "id": "sfere", "label": "Sfere", "glyph": workspace.icons.isolation },
         { "id": "machines", "label": "Machines", "glyph": workspace.icons.machines },
         { "id": "controls", "label": "Control Center", "glyph": workspace.icons.controlCenter },
         { "id": "diagnostics", "label": "Diagnostics", "glyph": workspace.icons.diagnostics },
@@ -55,8 +40,6 @@ FloatingWindow {
 
     title: {
         switch (workspace.view) {
-        case "sfere":
-            return workspace.shellState.productName + " · Sfere";
         case "controls":
             return workspace.shellState.productName + " · Control Center";
         case "diagnostics":
@@ -409,56 +392,6 @@ FloatingWindow {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-
-                ShellControl {
-                    id: mapControl
-
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.rightMargin: workspace.tokens.spaceLg
-                    tokens: workspace.tokens
-                    theme: workspace.theme
-                    visible: workspace.view === "sfere" && workspace.shellState.networksViewEnabled
-                    height: visible ? implicitHeight : 0
-                    accessibleName: selected ? "Open network overview" : "Open Interactive Map"
-                    onActivated: selected = !selected
-
-                    content: ShellLabel {
-                        tokens: workspace.tokens
-                        role: "meta"
-                        text: mapControl.selected ? "Network overview" : "Interactive Map"
-                        color: workspace.theme.textPrimary
-                    }
-                }
-
-                InteractiveMapSurface {
-                    anchors.top: mapControl.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    visible: mapControl.visible && mapControl.selected
-                    theme: workspace.theme
-                    shellState: workspace.shellState
-
-                    onMachineRequested: identifier => workspace.showMachine(identifier)
-                    onCreateRequested: workspace.openMachineFactory()
-                }
-
-                SfereView {
-                    anchors.top: mapControl.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    visible: workspace.view === "sfere" && (!mapControl.visible || !mapControl.selected)
-                    tokens: workspace.tokens
-                    theme: workspace.theme
-                    shellState: workspace.shellState
-                    icons: workspace.icons
-
-                    onMachineRequested: identifier => workspace.showMachine(identifier)
-
-                    onCreateRequested: workspace.openMachineFactory()
-                }
 
                 MachineStage {
                     id: machineStage

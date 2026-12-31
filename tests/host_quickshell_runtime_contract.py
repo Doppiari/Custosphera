@@ -2045,6 +2045,102 @@ DESTINATIONS = """
             check(!sharedSurfaces.workspaceOpen, "the workspace did not close");
 """
 
+# The mark is the way in from the empty desktop. The clicks and keys are real
+# events on the rail; the page's old name is refused like any other word.
+IDENTITY_MARK = """
+            const input = Qt.createQmlObject("import QtTest; TestCase { when: false }", window.contentItem);
+            const mark = find(rail, "rail-identity");
+            check(mark !== null && mark.visible, "the rail lost its mark");
+            if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
+            function place() {
+                return JSON.stringify([sharedSurfaces.workspaceOpen, sharedSurfaces.workspaceView,
+                    sharedSurfaces.subpage, sharedSurfaces.selectedMachineId, sharedSurfaces.launcherOpen,
+                    sharedSurfaces.systemPanelOpen, workspaceSurface.visible, workspaceSurface.title]);
+            }
+            function machinesShown() {
+                return sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
+                    && sharedSurfaces.subpage === "inventory" && workspaceSurface.visible
+                    && !sharedSurfaces.createFormOpen
+                    && find(workspaceSurface, "machine-inventory-summary").visible;
+            }
+            check(mark.Accessible.description === "Open Machines", "the mark does not say that it opens Machines");
+            check(sharedSurfaces.workspaceView === "machines" && sharedSurfaces.destinations[0] === "machines"
+                  && workspaceSurface.destinations[0].id === "machines",
+                  "Machines is not the first page and the default one");
+            check(JSON.stringify(workspaceSurface.destinations.map(entry => entry.id))
+                  === JSON.stringify(sharedSurfaces.destinations), "the tabs differ from the destinations");
+            check(!sharedSurfaces.workspaceOpen && !workspaceSurface.visible, "the desktop is not empty at the start");
+
+            // The old page, from the empty desktop and over an open page.
+            let before = place();
+            check(!sharedSurfaces.openWorkspace("sfere") && !sharedSurfaces.switchWorkspace("sfere")
+                  && place() === before, "the removed page opened from the empty desktop");
+            sharedSurfaces.openWorkspacePage("diagnostics", "isolation", false);
+            before = place();
+            check(!sharedSurfaces.openWorkspace("sfere") && place() === before,
+                  "asking for the removed page changed the open one");
+            sharedSurfaces.closeWorkspace();
+
+            input.mouseClick(mark, mark.width / 2, mark.height / 2);
+            check(machinesShown(), "a click on the mark over the empty desktop did not open Machines");
+            sharedSurfaces.openWorkspace("diagnostics");
+            input.mouseClick(mark, mark.width / 2, mark.height / 2);
+            check(machinesShown(), "a click on the mark over another page did not open Machines");
+            for (const key of [Qt.Key_Return, Qt.Key_Space]) {
+                sharedSurfaces.closeWorkspace();
+                mark.forceActiveFocus();
+                input.keyClick(key);
+                check(machinesShown(), "a key on the mark did not open Machines");
+            }
+            sharedSurfaces.closeWorkspace();
+            mark.Accessible.pressAction();
+            check(machinesShown(), "the accessible press of the mark did not open Machines");
+            sharedSurfaces.closeWorkspace();
+
+            // A New Machine form left open is not what the mark opens: not from
+            // the empty desktop, not from another page, not over the form.
+            function leaveForm(place) {
+                sharedSurfaces.openCreateForm();
+                check(sharedSurfaces.createFormOpen && !find(workspaceSurface, "machine-inventory-summary").visible,
+                      "the New Machine form did not open");
+                if (place === "desktop") sharedSurfaces.closeWorkspace();
+                else if (place !== "form") sharedSurfaces.openWorkspace(place);
+            }
+            for (const place of ["desktop", "diagnostics", "form"]) {
+                leaveForm(place);
+                input.mouseClick(mark, mark.width / 2, mark.height / 2);
+                check(machinesShown(), "the mark showed the New Machine form again");
+            }
+            // A creation in flight keeps its form, and the mark still opens Machines.
+            for (const place of ["desktop", "diagnostics"]) {
+                leaveForm(place);
+                sharedMachineActions.creating = true;
+                input.mouseClick(mark, mark.width / 2, mark.height / 2);
+                check(sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
+                      && workspaceSurface.visible && sharedSurfaces.createFormOpen
+                      && !find(workspaceSurface, "machine-inventory-summary").visible,
+                      "the mark hid a creation in flight");
+                sharedMachineActions.creating = false;
+                input.mouseClick(mark, mark.width / 2, mark.height / 2);
+                check(machinesShown(), "the form stayed after the creation ended");
+            }
+            // A selected Machine stays selected: beside the list in a wide
+            // window, in its place in a narrow one until the back arrow.
+            const stage = find(workspaceSurface, "machine-stage");
+            check(sharedSurfaces.selectMachine("fixture-001", sharedState.machinesGeneration),
+                  "the fixture Machine was not selected");
+            sharedSurfaces.closeWorkspace();
+            input.mouseClick(mark, mark.width / 2, mark.height / 2);
+            check(sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
+                  && sharedSurfaces.selectedMachineId === "fixture-001"
+                  && stage.wide === (window.width > 1000)
+                  && find(workspaceSurface, "machine-inventory-summary").visible === stage.wide,
+                  "the mark lost the selected Machine, or shows other parts of the page with it");
+            sharedSurfaces.clearMachineSelection();
+            check(machinesShown(), "the list did not return after the selection");
+            sharedSurfaces.closeWorkspace();
+"""
+
 SELECTION = """
             sharedSurfaces.openWorkspace("machines");
             check(sharedSurfaces.selectMachine("fixture-001", 1),
@@ -2356,6 +2452,21 @@ LAUNCHER = """
             launcher.activate(0);
             check(sharedSurfaces.workspaceView === "controls",
                   "the alias did not resolve to the Control Center");
+
+            // The page that left has no result under its old name, however it is
+            // written. A Machine of that name is still found.
+            const inventory = sharedState.machines;
+            const kinds = () => JSON.stringify(launcher.results
+                .filter(row => row.kind !== "section").map(row => row.kind));
+            sharedSurfaces.openLauncher("");
+            for (const old of ["sfere", "Sfere", " SFERE "]) {
+                launcher.query = old;
+                check(kinds() === "[]", "the launcher still answers to the removed page: " + old);
+            }
+            sharedState.machines = inventory.concat([
+                Object.assign({}, inventory[0], { id: "sfere-lab", name: "sfere-lab" })]);
+            check(kinds() === '["machine"]', "a Machine named like the removed page is not found alone");
+            sharedState.machines = inventory;
 
             // A machine result selects an identifier.
             sharedSurfaces.openLauncher("");
@@ -7240,6 +7351,8 @@ def main() -> int:
             ("nitro-late", 800, 600, populated, nitro_scenario(NITRO_LATE)),
             ("idle", 1920, 1080, populated, IDLE),
             ("destinations", 1920, 1080, populated, DESTINATIONS),
+            ("identity-mark", 1920, 1080, populated, IDENTITY_MARK.replace("@@BASE@@", str(FAILURE_BASE))),
+            ("identity-mark-narrow", 800, 600, populated, IDENTITY_MARK.replace("@@BASE@@", str(FAILURE_BASE))),
             ("selection", 1920, 1080, populated, SELECTION),
             ("machine-verification", 1920, 1080, verification_rows(populated),
              MACHINE_VERIFICATION.replace("@@JARGON@@", MACHINE_JARGON.pattern)

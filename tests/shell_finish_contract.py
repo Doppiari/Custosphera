@@ -15,8 +15,7 @@ checks read the captured pixels and the live items:
   2. on every page of the workspace, with and without networks to show, in the
      System panel and in the launcher, every visible label has a whole height,
      at most 2 pixels a line more than at a line height of 1.3; a text of
-     several lines keeps that line height, and under the seal every network's
-     rule of up to three lines takes the same height;
+     several lines keeps that line height;
   3. on USB devices and Workbench no child of a card reaches outside the part
      the card draws, and every button shows its bottom edge;
   4. every code point of Icons.qml is in the installed Nerd Font, under the
@@ -58,9 +57,6 @@ SESSION = ("Lock", "Suspend", "Reboot", "Log out", "Power off")
 SCENE_TIMEOUT = 60
 GRID = (1200, 900)
 PAGE_SIZES = ((1920, 1080), (800, 600))
-# The rule under the seal always has room for three lines, so that selecting
-# another network does not resize the panel. On a narrow page it may need more.
-KEPT_LINES = {"sfere-panel-rule": 3}
 
 
 def require(condition: bool, message: str) -> None:
@@ -336,17 +332,13 @@ PAGES = r"""
             }
 
             const networks = @@NETWORKS@@;
-            // The map is measured without networks first. Then these arrive and
+            // Machines is measured without networks first. Then these arrive and
             // stay, for the pages after it too.
-            const selections = networks.map((row, at) => ["sfere/" + row.name, workspaceSurface, () => {
-                if (at === 0) {
-                    sharedState.networksMapVisible = true;
-                    sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
-                }
-                const seal = find(workspaceSurface, "sfere-view");
-                seal.select(seal.networks.findIndex(network => network.name === row.name));
-                return seal.selected !== null && seal.selected.name === row.name;
-            }]);
+            const withNetworks = ["machines/networks", workspaceSurface, () => {
+                sharedState.networksMachinesVisible = true;
+                sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
+                return networks.every(row => find(workspaceSurface, "band-entry-" + row.name) !== null);
+            }];
             const steps = [];
             for (const view of sharedSurfaces.destinations) {
                 const pages = sharedSurfaces.subpages[view]
@@ -357,8 +349,8 @@ PAGES = r"""
                         return sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === view
                             && sharedSurfaces.subpage === page;
                     }]);
-                if (view === "sfere")
-                    steps.push(...selections);
+                if (view === "machines")
+                    steps.push(withNetworks);
             }
             steps.push(["machines/selected", workspaceSurface, () =>
                 sharedSurfaces.openWorkspace("machines") !== false
@@ -503,25 +495,9 @@ def check_labels(size: str, report: dict) -> int:
         require(bool(page["labels"]), f"{page['name']} at {size} shows no text")
         for label in page["labels"]:
             check_height(f"{page['name']} at {size}: {label['text']!r}",
-                         label["height"], max(label["lines"], KEPT_LINES.get(label["name"], 0)), label["line"])
+                         label["height"], label["lines"], label["line"])
             count += 1
     return count
-
-
-def check_rules(size: str, report: dict) -> None:
-    """The rule of every network is drawn, and takes the same height up to three lines."""
-    heights = {}
-    for row in runtime.NETWORK_ROWS:
-        found = [label for page in report["pages"] if page["name"] == f"sfere/{row['name']}"
-                 for label in page["labels"] if label["name"] == "sfere-panel-rule"]
-        require(len(found) == 1, f"the panel under the seal shows no rule for {row['name']} at {size}")
-        if found[0]["lines"] <= KEPT_LINES["sfere-panel-rule"]:
-            heights[row["name"]] = found[0]["height"]
-    # Only the narrow page may be short of room for the longer rules.
-    require(len(heights) == len(runtime.NETWORK_ROWS) or size != f"{PAGE_SIZES[0][0]}x{PAGE_SIZES[0][1]}",
-            f"a rule under the seal needs more than three lines at {size}")
-    require(len(set(heights.values())) == 1,
-            f"the rule under the seal changes height with the network at {size}: {heights}")
 
 
 def cards_of(report: dict, name: str) -> list[dict]:
@@ -633,7 +609,6 @@ def main() -> int:
         for size, report in reports.items():
             check_glyphs(report)
             labels += check_labels(size, report)
-            check_rules(size, report)
             wide = size == f"{PAGE_SIZES[0][0]}x{PAGE_SIZES[0][1]}"
             buttons += check_cards(size, report, (
                 lambda name: Picture(renders / f"page-{name.replace('/', '-')}.png", PAGE_SIZES[0])) if wide else None)

@@ -6,10 +6,14 @@ the send; the request is recorded from the surfaces signal, never sent.
 The target is chosen with real key and pointer events, and only by the
 operator: a refresh, a scroll or a list that opens under the pointer never
 chooses, moves or renews it. The other lists keep their row the same way.
+The palette puts Machines first and the best name first in each group, says
+each Machine's attached networks and state in words beside the marker of its
+provenance, and leads the words people type to a page and to nothing else.
 With HYPERLAB_RENDER_OUT=<dir> each scenario saves a capture.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -210,7 +214,10 @@ CHANGED = EVENTS + """
             open("clipboard");
             key(Qt.Key_Down);
             key(Qt.Key_Down);
+            check(visibleText(rowOf("dev-desk"), "Dev"), "a target does not show the provenance it is checked against");
             refresh(changed("dev-desk", "provenance", "dirty"));
+            check(visibleText(rowOf("dev-desk"), "Dirty") && !visibleText(rowOf("dev-desk"), "dev"),
+                  "a target shows something else than the provenance it is checked against");
             check(chosen() === "dev-desk", "a Machine that is still listed lost the choice");
             key(Qt.Key_Return);
             check(sent.length === 0, "Enter sent to a Machine whose network had changed");
@@ -552,7 +559,7 @@ ORDINARY = EVENTS + """
             check(chosen() === "USB devices", "the arrows do not reach the USB devices");
             key(Qt.Key_D);
             check(launcher.results.some(row => row.kind === "destination" && row.entry.title === "USB devices")
-                  && launcher.cursor === 0 && chosen() === "Diagnostics",
+                  && launcher.cursor === 0 && chosen() === "dev-desk",
                   "typing kept the row reached before it");
             for (const code of [Qt.Key_E, Qt.Key_S, Qt.Key_K]) key(code);
             check(launcher.query === "desk" && launcher.cursor === 0, "typing did not go back to the first row");
@@ -584,6 +591,226 @@ ORDINARY = EVENTS + """
             sharedSurfaces.openLauncher("", "keys");
             keyEvents.wait(20);
             check(launcher.keysMode && launcher.cursor === 0, "the key sheet does not start on its first row");
+"""
+
+# What a word must lead to: the workspace and its page.
+POWER, AUDIO, LOOKS = "controls/session", "controls/audio", "controls/appearance"
+WORDS = {"stop": POWER, "off": POWER, "shut down": POWER, "reboot": POWER, "suspend": POWER,
+         "log out": POWER, "power off": POWER, "shut off": POWER, "wifi": AUDIO, "internet": AUDIO, "sound": AUDIO,
+         "volume": AUDIO, "microphone": AUDIO, "theme": LOOKS, "wallpaper": LOOKS, "keyboard": LOOKS}
+
+PALETTE = EVENTS + """
+            function type(text) {
+                open("");
+                for (const letter of text) keyEvents.keyClick(letter);
+                keyEvents.wait(20);
+                check(launcher.query === text, "the field did not take the word");
+            }
+            function names(kind) {
+                return launcher.results.filter(row => row.kind === kind).map(
+                    row => kind === "machine" ? row.machine.name : row.entry.title).join(",");
+            }
+            // One attached network, the one of its provenance, unless `facts` says otherwise.
+            function machine(name, network, state, facts) {
+                return Object.assign({}, inventory[0],
+                    {name: name, provenance: network, network: network, networks: [network], state: state}, facts || {});
+            }
+            function marker(name) {
+                const found = nodes(rowOf(name), item => item.tone !== undefined && item.known !== undefined
+                                    && item.visible);
+                return found.length === 1 ? found[0] : {identity: "none", known: null, tone: "transparent"};
+            }
+            // Every text a row draws, left to right.
+            function said(row) {
+                return nodes(row, item => item.visible && item.text !== undefined && String(item.text) !== ""
+                                  && item.grid === undefined)
+                    .sort((a, b) => a.mapToItem(row, 0, 0).x - b.mapToItem(row, 0, 0).x)
+                    .map(item => String(item.text)).join("|");
+            }
+"""
+
+SEARCH = PALETTE + """
+            // The Machine dev is first, and Enter opens its pane.
+            const plain = inventory.slice();
+            inventory.splice(0, inventory.length,
+                machine("xdev", "lab", "running"), machine("my-dev", "lab", "running"),
+                machine("web", "dev", "running"), machine("devbox", "lab", "paused"),
+                machine("dev", "dev", "shut off"),
+                machine("odd", "unclassified", "unknown", {network: null, networks: null}),
+                machine("planned", "unclassified", "not-created", {network: "dev", networks: ["dev"],
+                                                                   network_source: "declared"}),
+                machine("split", "unclassified", "configuration-drift", {network: "dev", networks: ["dev", "lab"]}),
+                machine("bare", "clean", "running", {network: null, networks: []}));
+            type("dev");
+            check(chosen() === "dev" && highlighted() === "dev", "typing dev does not put the Machine dev first");
+            check(names("machine") === "dev,devbox,my-dev,xdev,web,planned,split",
+                  "the Machines are not in the order of their match: " + names("machine"));
+            // The rows that follow may be missing: report this, not the error.
+            if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
+            check(names("destination") === "USB devices", "dev does not find the USB devices");
+            check(launcher.results.map(row => row.kind).join(",")
+                  === "section," + "machine,".repeat(7) + "section,destination",
+                  "the Machines are not before the pages");
+            // Its row: marker, name, network and state, in words.
+            check(said(rowOf("dev")) === "dev|dev|off|open", "the row of a Machine says " + said(rowOf("dev")));
+            check(said(rowOf("web")) === "web|dev|on|open", "the row of a running Machine says " + said(rowOf("web")));
+            check(said(rowOf("devbox")) === "devbox|lab|Paused|open",
+                  "a paused Machine is said to be on or off: " + said(rowOf("devbox")));
+            for (const [name, identity] of [["dev", "dev"], ["devbox", "lab"]])
+                check(marker(name).identity === identity && marker(name).known === true
+                      && Qt.colorEqual(marker(name).tone, sharedTheme.provenanceColor(identity))
+                      && marker(name).mapToItem(rowOf(name), 0, 0).x
+                         < nodes(rowOf(name), item => item.text === name)[0].mapToItem(rowOf(name), 0, 0).x,
+                      "the row of a Machine does not start with the marker of its network");
+            check(nodes(rowOf("dev"), item => item.Accessible.name === "dev, network dev, off").length === 1,
+                  "the row of a Machine is not read aloud with its network and state");
+            // Attached networks are facts, provenance is a judgement: a Machine
+            // may have the first without the second, and its marker stays neutral.
+            check(said(rowOf("planned")) === "planned|declared dev|Unclassified|Not created|open",
+                  "a declared network is not said to be declared: " + said(rowOf("planned")));
+            check(said(rowOf("split")) === "split|dev, lab|Unclassified|Configuration drift|open",
+                  "the attached networks of an unclassified Machine are not said: " + said(rowOf("split")));
+            for (const name of ["planned", "split"])
+                check(marker(name).known === false && Qt.colorEqual(marker(name).tone, sharedTheme.textSecondary)
+                      && nodes(rowOf(name), item => String(item.text).endsWith("dev") || String(item.text) === "dev, lab")
+                          .every(item => Qt.colorEqual(item.color, sharedTheme.textSecondary)),
+                      "an attached network gave an unclassified Machine a colour");
+            check(nodes(rowOf("split"), item => item.Accessible.name
+                        === "split, network dev, lab, Unclassified, Configuration drift").length === 1,
+                  "the attached networks of an unclassified Machine are not read aloud");
+            const before = sharedActions.invoked.length + sharedActions.launched.length;
+            key(Qt.Key_Return);
+            check(!launcher.open && sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
+                  && sharedSurfaces.selectedMachineId === "dev", "Enter on dev did not open the pane of the Machine");
+            check(sharedActions.invoked.length + sharedActions.launched.length === before && sent.length === 0,
+                  "Enter on a Machine ran something");
+            type("odd");
+            check(said(rowOf("odd")) === "odd|unknown network|Unclassified|State unknown|open",
+                  "a state nobody read is said to be on or off: " + said(rowOf("odd")));
+            for (const state of ["unknown", "configuration-drift", "runtime-unavailable"]) {
+                refresh(inventory.map(row => row.name === "odd" ? Object.assign({}, row, {state: state}) : row));
+                check(nodes(rowOf("odd"), item => item.visible && item.truncated === true).length === 0,
+                      "a row cuts the words of what nobody could read");
+            }
+            type("bare");
+            check(said(rowOf("bare")) === "bare|no network|Clean|on|open",
+                  "a Machine with no network is said to have one: " + said(rowOf("bare")));
+            type("lab");
+            check(names("machine") === "xdev,my-dev,devbox,split", "an attached network does not find its Machines: "
+                  + names("machine"));
+            type("clean");
+            check(names("machine") === "bare", "a provenance the row says does not find its Machine");
+            // However many the networks are, the rest of the row stays whole.
+            inventory.push(machine("many", "unclassified", "configuration-drift",
+                {networks: ["first-network", "second-network", "third-network", "fourth-network"]}));
+            type("many");
+            const spots = nodes(rowOf("many"), item => item.visible && item.font !== undefined && item.width > 0
+                                && String(item.text || "") !== "")
+                .map(item => ({text: String(item.text), from: item.mapToItem(rowOf("many"), 0, 0).x,
+                               to: item.mapToItem(rowOf("many"), item.width, 0).x, cut: item.truncated}))
+                .sort((a, b) => a.from - b.from);
+            check(spots.length === 5 && spots.every((spot, index) => index === 0 || spot.from >= spots[index - 1].to)
+                  && spots.filter(spot => spot.cut).length === 1 && spots[1].cut,
+                  "a long list of networks covers or cuts the rest of the row");
+            inventory.pop();
+            // A state is found by its word, and not by letters inside it.
+            type("paused");
+            check(names("machine") === "devbox", "a state typed in full does not find its Machines");
+            type("in");
+            check(names("machine") === "", "letters inside a state put its Machines first: " + names("machine"));
+            // What a page is called comes before what else it answers to.
+            check(chosen() === "Input and appearance" && names("destination")
+                  === "Input and appearance,Machines,Audio and network,Control Center",
+                  "another word for a page stands before a name: " + names("destination"));
+            type("wo");
+            check(names("destination") === "Workbench,Audio and network,Control Center",
+                  "another word for a page stands before a name: " + names("destination"));
+            const catalogue = sharedActions.applications;
+            sharedActions.applications = [{id: "files", name: "Zed"}, {id: "nemo", name: "My files"}];
+            type("files");
+            check(names("application") === "My files,Zed", "the id of an application stands before a name");
+            sharedActions.applications = catalogue;
+
+            // No Machine has that name or network: usb and dev find the page.
+            inventory.splice(0, inventory.length, machine("web", "lab", "running"));
+            for (const word of ["usb", "dev"]) {
+                type(word);
+                check(chosen() === "USB devices", word + " does not find the USB devices");
+            }
+            type("volume up");
+            check(names("command") === "Volume up", "a command is no longer found by its name");
+            type("lock");
+            check(chosen() === "Control Center" && names("command") === "Lock the screen",
+                  "lock no longer finds the page and the command");
+
+            // Nothing: one plain sentence.
+            type("zzz");
+            check(launcher.results.length === 0 && visibleText(launcher, "Nothing found"),
+                  "a search with no result does not say Nothing found");
+            check(nodes(launcher, item => String(item.text || "").indexOf("No destination") >= 0).length === 0,
+                  "a search with no result still lists what there is not");
+
+            // The empty search: pages and commands, as they were.
+            open("");
+            check(names("destination") === "Machines,Control Center,Diagnostics,Workbench,USB devices,Isolation and GPU"
+                  && names("command") === launcher.commands.map(entry => entry.title).join(",")
+                  && names("machine") === "" && names("application") === "",
+                  "the empty search changed: " + names("destination"));
+            const hints = {"Machines": "Open, start and stop your Machines",
+                           "Control Center": "Settings of this computer, lock, power off",
+                           "Diagnostics": "Is everything working?",
+                           "Workbench": "Make images for new Machines",
+                           "Isolation and GPU": "Who has the graphics card"};
+            for (const title in hints) {
+                const row = rowsDrawn().find(item => item.entry.title === title);
+                check(row && said(row) === title + "|" + hints[title],
+                      "the row of a page says " + (row ? said(row) : "nothing"));
+            }
+            inventory.splice(0, inventory.length, ...plain,
+                machine("dev", "dev", "shut off"), machine("devbox", "lab", "running"));
+            type("dev");
+"""
+
+LEADS = PALETTE + """
+            // Machines, running and stopped, and applications of every such
+            // name: none of them may answer for a word that leads to a page.
+            const words = @@WORDS@@;
+            inventory.push(machine("wifi", "lab", "running"), machine("sound-lab", "lab", "shut off"));
+            sharedActions.applications = Object.keys(words).map(
+                (word, index) => ({id: "app-" + index, name: word}));
+            for (const word in words) {
+                type(word);
+                const rows = launcher.results.filter(row => row.kind !== "section");
+                check(rows.length > 0 && rows[0].kind === "destination"
+                      && rows[0].entry.workspace + "/" + rows[0].entry.page === words[word],
+                      word + " does not lead to its page");
+                check(rows.every(row => row.kind === "destination"), word + " lists something that is not a page");
+                key(Qt.Key_Return);
+                check(sharedSurfaces.workspaceOpen
+                      && sharedSurfaces.workspaceView + "/" + sharedSurfaces.subpage === words[word],
+                      "Enter on " + word + " opened " + sharedSurfaces.workspaceView + "/" + sharedSurfaces.subpage);
+                check(sharedActions.invoked.length === 0 && sharedActions.launched.length === 0
+                      && sent.length === 0 && sharedSurfaces.confirmation === null, word + " ran something");
+                // An open workspace would be brought forward by the next word.
+                sharedSurfaces.closeWorkspace();
+            }
+            // Before the word is complete, and past it, the Machines are found.
+            for (const [part, name] of [["of", "off-desk"], ["off-", "off-desk"], ["wif", "wifi"], ["sound-", "sound-lab"]]) {
+                type(part);
+                check(chosen() === name, part + " does not find the Machine " + name);
+            }
+            type("off-desk");
+            key(Qt.Key_Return);
+            check(sharedSurfaces.workspaceView === "machines" && sharedSurfaces.selectedMachineId === "off-desk",
+                  "a Machine whose name starts with a word for a page cannot be opened");
+            sharedSurfaces.closeWorkspace();
+            type("shut");
+            check(chosen() === "Control Center" && names("machine") === "",
+                  "the stopped Machines stand before the power controls");
+            // The shell has no page that explains the emergency stop.
+            type("emergency");
+            check(launcher.results.length === 0, "emergency leads somewhere that does not explain it");
+            type("shut down");
 """
 
 
@@ -645,6 +872,8 @@ def main() -> int:
             ("clipboard-window", desks(), WINDOW),
             ("clipboard-notice", desks(), NOTICE),
             ("launcher-choice", desks(), ORDINARY),
+            ("launcher-search", desks(), SEARCH.replace("@@BASE@@", str(runtime.FAILURE_BASE))),
+            ("launcher-words", desks(), LEADS.replace("@@WORDS@@", json.dumps(WORDS))),
         ):
             out = str(Path(runtime.OUT) / f"{name}.png") if runtime.OUT else ""
             source, messages = runtime.scenario_source(1920, 1080, rows, body, out=out)

@@ -13,7 +13,7 @@ import yaml
 import guest_contract as guest
 from guest_memory_bench import (
     ADDRESS, BIG, Bench, HARDWARE, HEADROOM, NITRO, REPEATED_HEADROOM, SECOND_DISK, SERVICE, SMALL,
-    TARGET, TWO_RESERVATIONS, UNBOUND, disks,
+    TARGET, TWO_RESERVATIONS, UNBOUND, cable, disks,
 )
 
 
@@ -98,6 +98,17 @@ class Start(Bench):
         self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
         self.assertNotIn(["start", "dev-01"], self.domain)
         self.assertEqual(list(self.root.glob("privatestack-reconfigure.*")), [])
+
+    def test_rollback_keeps_the_cable_unplugged(self) -> None:
+        """A refused commit gives libvirt back the document it held, with the operator's unplugged cable."""
+        captured = cable(self.source_xml(16384), "<link state='down'/>")
+        (self.root / "rollback").touch()
+        self.assertIn("were restored and checked.", self.start(inactive=captured))
+        self.assertEqual(self.commands().count("define"), 2)
+        for name in ("defined.xml", "inactive.xml"):
+            self.assertEqual((self.root / name).read_text(), captured, name)
+        self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        self.assertNotIn(["start", "dev-01"], self.domain)
 
     def test_rollback_readback_failed(self) -> None:
         """The look at the restored definition printed the right XML and failed: nothing was seen."""

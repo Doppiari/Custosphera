@@ -380,7 +380,9 @@ less room than an automatic (`memory_mb: auto`) Machine has recorded reduces
 it through this same transaction, with the same profile and vCPUs, and says
 both sizes and which limit decided: the memory available now, what other
 virtual machines hold or reserve, or the profile's automatic maximum. The
-definition is rendered again from the current device contract. A start
+definition is rendered again from the current device contract, but a network
+cable unplugged in the saved definition (`virsh domif-setlink --config`)
+stays unplugged, here and in the confirmed command above. A start
 never raises the size, and a fixed size is refused instead of changed; the
 confirmed command above resolves `auto` again. A size the receipt does not
 record as automatic counts as fixed, whatever the spec says today. The

@@ -366,6 +366,9 @@ def static_contract() -> dict[str, dict[str, str]]:
         require(target in targets, f"ShellIpc.qml has no {target} target")
     require({"routes", "open", "openOn", "machine", "current"} <= set(targets["navigate"]),
             "the navigate target lost routes, open, openOn, machine or current")
+    views = {section["workspace"] for section in model.values() if "workspace" in section}
+    require(set(targets["workspace"]) == views | {"close"},
+            f"the workspace target opens {sorted(targets['workspace'])}, not every page and close")
     coordinator: set[str] = set()
     pending = [(f"{target}.{name}", body) for target in NAVIGATION_TARGETS
                for name, (_, body) in targets[target].items()]
@@ -414,7 +417,7 @@ RUNTIME = r"""
             // Refusals change nothing.
             let before = snapshot();
             for (const name of ["", "nonsense", "toString", "__proto__", "constructor",
-                                "controls", "Machines", "sfere "])
+                                "controls", "Machines", "machines ", "sfere"])
                 check(navigate.open(name) === "refused", "an unknown route was not refused");
             check(snapshot() === before, "a refused route changed the shell");
             for (const name of ["controls-networks", "controls-nitro"])
@@ -485,7 +488,7 @@ RUNTIME = r"""
                   && !launcher.visible && JSON.parse(navigate.current()).output === "HDMI-A-1",
                   "openOn did not put the key sheet on the named output");
             before = snapshot();
-            for (const [route, output] of [["panel", "DP-9"], ["panel", ""], ["sfere", "eDP-1"],
+            for (const [route, output] of [["panel", "DP-9"], ["panel", ""], ["machines", "eDP-1"], ["sfere", "eDP-1"],
                                            ["desktop", "eDP-1"], ["nonsense", "eDP-1"]])
                 check(navigate.openOn(route, output) === "refused", "openOn accepted a bad route or output");
             check(snapshot() === before, "a refused openOn changed the shell");
@@ -502,8 +505,8 @@ RUNTIME = r"""
             sharedSurfaces.showTopRail();
 
             // The older workspace target asks only for the reviewed raise.
-            for (const name of ["sfere", "machines", "controls", "diagnostics", "workbench",
-                                "devices", "close"])
+            check(workspaceTarget.sfere === undefined, "the workspace target still opens the removed page");
+            for (const name of ["machines", "controls", "diagnostics", "workbench", "devices", "close"])
                 workspaceTarget[name]();
             check(sharedActions.invoked.every(action => action === "workspace-window-focus")
                   && sharedMachineActions.operations.length === 0,
@@ -546,6 +549,9 @@ target, function, rest = args[4], args[5], args[6:]
 routes = json.load(open(os.environ["FAKE_ROUTES"]))
 busy = os.environ.get("FAKE_BUSY", "").split()
 keys = ("workspace", "form", "transient", "output", "machine", "rail")
+# Like the shell: Machines keeps the selection, any other page drops it, and
+# a closed workspace keeps it without reporting it.
+selection = state.setdefault("selection", state["machine"])
 answer = None
 if target == "navigate" and function == "routes" and not rest:
     answer = "\n".join(routes)
@@ -567,13 +573,16 @@ elif target == "navigate" and function in ("open", "openOn") and len(rest) == (1
         elif transient:
             state.update(transient=route, output=rest[1] if function == "openOn" else state["focused"])
         else:
+            if entry["workspace"] != "machines":
+                selection = ""
             state.update(workspace=route, form="create" if "form" in entry else "",
-                         transient="", output="", machine="")
+                         transient="", output="", machine=selection)
         answer = route
 elif target == "navigate" and function == "machine" and len(rest) == 1:
     if "machine" in busy:
         answer = "busy"
     elif rest[0] in state["machines"]:
+        selection = rest[0]
         state.update(workspace="machines", form="", transient="", output="", machine=rest[0])
         answer = "selected " + rest[0]
     else:
@@ -583,6 +592,7 @@ elif target == "bar" and function in ("show", "hide") and not rest:
     answer = state["rail"]
 else:
     sys.exit(1)
+state["selection"] = selection
 json.dump(state, open(state_path, "w"))
 print(answer)
 """
@@ -612,7 +622,7 @@ import json, os, sys
 state = json.load(open(os.environ["FAKE_STATE"]))
 with open(os.environ["FAKE_LOG"], "a") as handle:
     handle.write(json.dumps(["grim", state["slot"], state["workspace"], state["transient"]]
-                            + sys.argv[1:]) + "\n")
+                            + sys.argv[1:] + [state["machine"]]) + "\n")
 if os.environ.get("FAKE_GRIM_FAILS") == sys.argv[-1].rsplit("/", 1)[-1]:
     sys.exit(1)
 open(sys.argv[-1], "wb").write(b"\x89PNG\r\n\x1a\nfake")
@@ -667,7 +677,7 @@ def refusal_contract(scratch: Path, table: dict) -> None:
     environment = fake_session(scratch / "refusals", table)
     full = scratch / "full"
     full.mkdir()
-    (full / "shell-sfere.png").write_bytes(b"earlier capture")
+    (full / "shell-machines.png").write_bytes(b"earlier capture")
     (scratch / "file").write_text("", encoding="utf-8")
     (scratch / "link-full").symlink_to(full)
     (scratch / "link-repo").symlink_to(ROOT)
@@ -696,8 +706,8 @@ def refusal_contract(scratch: Path, table: dict) -> None:
         require(sorted(path.name for path in owned.iterdir()) == [], "a refusal wrote inside the repository")
     finally:
         shutil.rmtree(owned)
-    require([path.name for path in full.iterdir()] == ["shell-sfere.png"]
-            and (full / "shell-sfere.png").read_bytes() == b"earlier capture",
+    require([path.name for path in full.iterdir()] == ["shell-machines.png"]
+            and (full / "shell-machines.png").read_bytes() == b"earlier capture",
             "a refusal touched an earlier capture")
     unlistable = scratch / "unlistable"
     unlistable.mkdir()
@@ -748,7 +758,7 @@ def script_contract(table: dict[str, dict[str, str]]) -> None:
                 and all(entry[1] == 9 and entry[4:6] == ["-o", "eDP-1"] for entry in grabs),
                 "a capture was not taken on the empty slot 9 of the focused output")
         require(all((entry[2] == route or entry[3] == route or (route == "desktop" and entry[2:4] == ["", ""]))
-                    for entry in grabs for route in [entry[-1].rsplit("/shell-", 1)[1][:-4]]
+                    for entry in grabs for route in [entry[-2].rsplit("/shell-", 1)[1][:-4]]
                     if not route.startswith("machine-")),
                 "a capture was taken on another surface than its route")
         selects = [entry[2] for entry in log if entry[0] == "adapter" and entry[1] == "workspace-select"]
@@ -757,6 +767,15 @@ def script_contract(table: dict[str, dict[str, str]]) -> None:
         require(["navigate", "openOn", "panel", "HDMI-A-1"] in [entry[5:] for entry in log],
                 "the panel was not put back on its own output")
         require(log[-1][5:] == ["bar", "hide"], "the hidden rail was not hidden again last")
+
+        # A Machine selected before the walk is on no page's capture, and is
+        # selected again at the end.
+        start = dict(START, workspace="machines", transient="", output="", machine="dev-desk")
+        result, log, state, out = walk(scratch / "selected", table, [], start)
+        require(result.returncode == 0 and restored(state, start),
+                f"the walk lost the Machine selected before it: {result.stderr.strip()}")
+        require(all(entry[-1] == "" for entry in log if entry[0] == "grim"),
+                "a page was captured with the Machine selected before the walk")
 
         # A failing capture still puts everything back, the panel on its output.
         result, log, state, out = walk(scratch / "failed", table, [],

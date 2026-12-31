@@ -98,6 +98,19 @@ Proposed:
    accepts the call of this module, and nothing beside it in the same task:
    the module only reads files and names what differs, and its own contract
    holds that it writes nothing.
+5. **Removals are predicted too** (2026-12-30). The copy never deletes, so
+   the files of a page that left the product need a task of their own, and
+   taking them away changes the running shell's code as a copy does. The
+   module's list `removed` names them, and one that is there counts as a
+   change: the busy test runs also when nothing else differs, as after an
+   apply that stopped between the copies and the removal. The removal takes
+   only what the module answered. A directory, a link or anything else but
+   a regular file under one of those names stops the apply before its first
+   change, because Ansible's removal would delete a directory with
+   everything in it. So does a link in place of the shell directory or of
+   any directory above it, which would lead the removal somewhere else. A
+   regular file under one of those names is taken to be the old one,
+   whatever it holds.
 
 The refresh after the copies is unchanged and still refuses a child that
 appeared after the preflight. Item 3 reports that window, and a refusal by
@@ -159,7 +172,10 @@ test reading a fixture control group that holds a real child: a stale
 bridge (including the status bridge), QML file or `product.yml` is refused
 with installed hashes unchanged, for the full apply and for `--tags
 hyperlab_provenance`. An idle shell receives the code; the next apply passes
-while busy, changes nothing and skips the directory copy.
+while busy, changes nothing and skips the directory copy. The same contract
+leaves only files of the removed page on an installed tree: a busy shell keeps
+them, an idle one loses them and nothing else, and a directory under one of
+their names stops the apply with its contents and every other file unchanged.
 `tests/shell_code_plan_contract.py` compares the module with the real copy,
 checks that it leaves the trees untouched, makes each read fail in turn and
 counts the modules that the role's own list starts: one. The first contract

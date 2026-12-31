@@ -20,6 +20,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the list of windows now gives up within two seconds also when the program that asks
   the compositor leaves another process holding its answer open. It could wait for as long as
   that process lived. This passes the automated tests; it has not been run on a laptop yet.
+- **Changed:** the search (`SUPER + SPACE`) now puts your Machines first and the closest name
+  at the top, so typing `dev` and Enter opens the Machine `dev` and no longer USB devices. Each
+  Machine's row says its networks and whether it is on or off, and each page says in plain words
+  what you find there. Words like `stop`, `shut down`, `wifi`, `sound` and `wallpaper` now lead
+  to the page that has them and to nothing else; typing one never runs anything. This passes the
+  automated tests and has not been seen on a laptop.
 
 ## 2026-12-30
 
@@ -28,12 +34,24 @@ mean each one has been checked on a laptop. Hardware results are kept
   host can still open an SSH connection to it. A host that already has the five networks must
   restart them once, with their Machines stopped, before its next apply goes through; the
   [network flows](docs/network-flows.md#inside-one-network) page has the command. This passes
+- **Fixed:** a Machine whose network cable you unplugged in its saved definition keeps it
+  unplugged when a start or a reconfiguration rewrites that definition, for example to give
+  the Machine less memory. Before, the cable was plugged back in without a word. This passes
   the automated tests; it has not been run on a laptop yet.
 - **Added:** under Hyprland the desktop can now list the windows of every workspace: where
   each one stands on its screen, and whether it belongs to this computer, to a Machine and
   its network, or is not verified and why. The list never holds a window's title or
   application name, because a Machine can write anything there. Nothing shows the list yet;
   this passes the automated tests and has not been run on a laptop.
+- **Removed:** the Sfere page, which showed the same Machines as the Machines page. Machines is
+  now the first page, and a click on the Custosphera mark in the bar opens it. The click closes
+  a New Machine form left open, unless its Machine is being created, and keeps a Machine you
+  had selected. The old `workspace sfere` shell command no longer exists. The next apply also
+  takes the page's files off the computer: like any other change of the shell it is refused
+  while a Machine connection is open, and it stops, deleting nothing, when a folder or a link
+  has one of their names or a link leads to their folder. The **Ambient motion** switch in the
+  System panel stays but has nothing to move, because only that page used it. This passes the
+  automated tests and has not been seen on a laptop yet.
 
 ## 2026-12-29
 

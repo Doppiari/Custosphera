@@ -6,10 +6,10 @@
 // 18-unit rail mark to the wallpaper relief, so the product is recognisable
 // at every size without a second logo.
 //
-// The mark is the product entry point. An ordinary click opens the Sfere
-// map; the alternate buttons are documented shortcuts to Diagnostics and
-// the Control Center, never the only way to reach them. Presentation only:
-// it emits intent and never runs anything.
+// The mark is the product entry point. An ordinary click opens Machines;
+// the alternate buttons are documented shortcuts to Diagnostics and the
+// Control Center, never the only way to reach them. Presentation only: it
+// emits intent and never runs anything.
 
 import QtQuick
 
@@ -40,7 +40,7 @@ Item {
 
     Accessible.role: Accessible.Button
     Accessible.name: identity.productName
-    Accessible.description: "Open the Sfere map"
+    Accessible.description: "Open Machines"
     Accessible.onPressAction: identity.launcherRequested()
 
     Rectangle {

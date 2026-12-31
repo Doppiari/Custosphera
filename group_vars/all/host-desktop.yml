@@ -215,13 +215,6 @@ host_desktop_common_shell_stage:
     - WorkspaceFrame.qml
     - MachineStage.qml
     - NetworkBand.qml
-    - SfereView.qml
-    - SealFloor.qml
-    - SealAmbient.qml
-    - HostKeystone.qml
-    - SealSpoke.qml
-    - SealNetwork.qml
-    - SealPanel.qml
     - MachineTile.qml
     - MachineListRow.qml
     - MachineContextPane.qml
@@ -263,7 +256,6 @@ host_desktop_common_shell_stage:
   # other application and closes back to the quiet desktop.
   workspace_surface_kind: floating-window
   workspace_destinations:
-    - sfere
     - machines
     - controls
     - diagnostics
@@ -303,8 +295,8 @@ host_desktop_common_shell_stage:
     hyprland: quickshell
     sway: recovery
 
-# Read-only declared networks in Control Center, the Sfere seal and the
-# Machines band, on by default; false turns the view off. Installation never
+# Read-only declared networks in Control Center and the Machines band, on by
+# default; false turns the view off. Installation never
 # activates the shell; the runtime document is watched by the existing session.
 host_desktop_common_networks_view_enabled: true
 

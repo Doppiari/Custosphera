@@ -293,6 +293,9 @@ live() {
     "${adapter}" workspace-select "${empty}" >/dev/null ||
         { fail "could not switch to the empty slot ${empty}"; return 1; }
     on_slot "${empty}" "${output}" || return 1
+    # Machines keeps the Machine selected before the walk; another page drops it.
+    [[ "$(navigate open devices)" == devices ]] ||
+        { fail "the shell did not leave the selected Machine"; return 1; }
     sleep "${settle}" || return 1
 
     for route in "${routes[@]}"; do

@@ -1935,13 +1935,13 @@ class MediaCheckout:
         shutil.copy2(ROOT / "tools/docs/refresh-media", self.root / "tools/docs/refresh-media")
         self.program(self.root / "tools/docs/capture-shell", (
             '[[ $1 == --demo ]] || exit 2\n'
-            "for page in sfere machines create workbench; do\n"
+            "for page in machines create workbench devices; do\n"
             '    printf "%s%s" "${page}" "${RUN-}" >"$2/demo-${page}-1920x1080.png" || exit 1\n'
             "done\n"))
         self.program(self.programs / "ffmpeg", (
             'while [[ $1 != -i ]]; do shift || exit 2; done\n'
             "index=0\n"
-            "for page in sfere machines create workbench; do\n"
+            "for page in machines create workbench devices; do\n"
             "    index=$((index + 1))\n"
             '    [[ $(<"${2/\\%d/${index}}") == "${page}${RUN-}" ]] || { echo "frame ${index} is not ${page}" >&2; exit 1; }\n'
             "done\n"

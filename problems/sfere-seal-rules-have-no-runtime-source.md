@@ -4,6 +4,7 @@ Author: [importriri](https://github.com/importriri).
 
 Status: deferred; the flow matrix allows no flow between networks, so the
 seal draws no rule pulse ([ADR 0070](../docs/adr/0070-sfere-seal-live-layer.md)).
+The page with the seal was removed on 2026-12-30; the shell keeps the list.
 
 ## Symptom
 
@@ -25,11 +26,10 @@ shell does not have.
 
 ## What the seal does instead
 
-`ShellState.networkRules` is empty, and `tests/sfere_live_layer_contract.py`
+`ShellState.networkRules` is empty, and `tests/shell_inventory_rates_contract.py`
 renders the isolation ruleset and holds that list equal to the flows it
 accepts between two guest bridges: none. The day an allowed flow is added,
-the contract fails before the seal can disagree with the host. A fixture
-alone declares a rule, to show what its pulse looks like.
+the contract fails before the shell can disagree with the host.
 
 ## To close it
 

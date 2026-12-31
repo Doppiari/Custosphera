@@ -119,6 +119,9 @@
       <mac address="{{ guest_plan.mac }}"/>
       <source network="{{ guest_plan.network_profile }}"/>
       <model type="virtio"/>
+{% if guest_interface_unplugged | default(false) | string | lower == 'true' %}
+      <link state="down"/>
+{% endif %}
     </interface>
 {% endif %}
     <serial type="pty">

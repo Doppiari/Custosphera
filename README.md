@@ -10,7 +10,7 @@ one to one of five shared networks.
 
 [What's new](CHANGELOG.md) · [Install](#start-here) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Licence](LICENSING.md)
 
-![Four pages of the Custosphera desktop: network map, Machines, New Machine and Workbench](docs/media/tour.gif)
+![Four pages of the Custosphera desktop: Machines, New Machine, Workbench and USB devices](docs/media/tour.gif)
 
 *The desktop drawn from this repository with made-up demo data. It is not a
 recording of a running laptop.*
