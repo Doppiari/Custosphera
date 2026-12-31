@@ -17,7 +17,7 @@ from typing import Any, Iterable
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/hyperlabctl"))
-from hyperlabctl.machine_factory import template_class_problems  # noqa: E402
+from hyperlabctl.machine_factory import template_class_problems, template_draft_problems  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 SECRET_HINTS = ("password", "passwd", "token", "secret", "api_key", "private_key")
@@ -325,10 +325,10 @@ class RepositoryValidator:
 
         if template.get("status") == "draft" and "draft_reason" not in template:
             self.fail(where, "a draft Template needs a draft_reason")
+        for problem in template_draft_problems(template):
+            self.fail(where, problem)
 
         if template.get("status") == "ready":
-            if "draft_reason" in template:
-                self.fail(where, "a ready Template cannot carry a draft_reason")
             if image.get("status") != "sealed" or not image.get("sha256"):
                 self.fail(
                     where,

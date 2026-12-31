@@ -476,35 +476,23 @@ def _minimum_disk_gib(
     return value
 
 
-def _draft_reason(
-    template: dict[str, Any],
-) -> str | None:
-    """What a draft waits for, or None when it does not say.
+def template_draft_problems(template: dict[str, Any]) -> list[str]:
+    """What is wrong with a draft_reason that is there; empty when nothing is.
 
-    The schema wants it from every draft; here a draft without one is still
-    listed. A value that is not one line of text, or one on a ready
-    Template, is refused.
+    The catalogue and the repository's schema validator both apply it, so a
+    reason that passes one cannot stop the other. That a draft must have one
+    is the validator's own rule: the catalogue still lists a draft without.
     """
     if "draft_reason" not in template:
-        return None
+        return []
 
-    if template.get("status") == "ready":
-        raise ContractError(
-            "a ready Template cannot carry a draft_reason"
-        )
-
+    problems = []
     reason = template["draft_reason"]
-
-    if (
-        not isinstance(reason, str)
-        or not reason.strip()
-        or not reason.isprintable()
-    ):
-        raise ContractError(
-            "Template draft_reason must be one line of text"
-        )
-
-    return reason
+    if template.get("status") == "ready":
+        problems.append("a ready Template cannot carry a draft_reason")
+    if not isinstance(reason, str) or not reason.strip() or not reason.isprintable():
+        problems.append("Template draft_reason must be one line of text")
+    return problems
 
 
 def join_reasons(
@@ -529,7 +517,7 @@ def _blocked_reason(
 
     if template.get("status") != "ready":
         reasons.append(
-            _draft_reason(template)
+            template.get("draft_reason")
             or "Template is not ready"
         )
 
@@ -579,9 +567,14 @@ def _validate_template(
             "Template status is unsupported"
         )
 
-    _draft_reason(
+    draft_problems = template_draft_problems(
         template
     )
+
+    if draft_problems:
+        raise ContractError(
+            draft_problems[0]
+        )
 
     if not image.get(
         "generalized"

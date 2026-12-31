@@ -490,20 +490,32 @@ def check_services_draft() -> None:
     assert entries["svc-jellyfin"]["ready"] is False
 
 
+# What each draft waits for beside its image: a reason that loses one of these
+# still reads well and no longer says the whole of it.
+DRAFT_WAITS = {
+    "browser-disposable": ("captured and sealed in the Workbench",),
+    "server-debian": ("built and sealed", "no guest agent", "SSH key"),
+    "svc-jellyfin": ("built and sealed", "the decision on how a service is created", "ADR 0031"),
+    "workstation-dev-standard": ("captured and sealed in the Workbench",),
+}
+
+
 def check_draft_reasons() -> None:
     """Every draft names the image it waits for, in words an operator reads."""
-    drafts = 0
+    drafts = set()
     for path in sorted((ROOT / "templates").glob("*.yml")):
         template = yaml.safe_load(path.read_text())
         if template["status"] != "draft":
             assert "draft_reason" not in template, path.name
             continue
-        drafts += 1
+        drafts.add(path.stem)
         reason = template["draft_reason"]
         assert reason.startswith("Waits for ") and f"the {template['image']} image" in reason, (path.name, reason)
         for word in ("QEMU", "libvirt", "cloud-init", "playbook", "hyperlabctl", ".yml"):
             assert word not in reason, (path.name, word, reason)
-    assert drafts, "no draft was read"
+        for words in DRAFT_WAITS[path.stem]:
+            assert words in reason, (path.name, words, reason)
+    assert drafts == set(DRAFT_WAITS), drafts
 
 
 def main() -> int:

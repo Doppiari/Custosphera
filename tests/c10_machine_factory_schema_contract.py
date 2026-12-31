@@ -126,6 +126,10 @@ def verify_draft_reason(
         ("draft", "", {}, "draft_reason must be at least 1", (refused, must)),
         ("draft", "Two\nlines.", {}, "does not match", (refused, must)),
         ("draft", ["Waits."], {}, "draft_reason must be str", (refused, must)),
+        # The schema's pattern takes these; its validator holds the reason to
+        # the factory's rule too, so what it passes the catalogue can load.
+        ("draft", "Waits for\tthe image.", {}, must, (refused, must)),
+        ("draft", "Waits for the image\x1b.", {}, must, (refused, must)),
         # Text the schema does not take as a sentence is still text to show.
         ("draft", "waits", {}, "does not match", "waits"),
     )
