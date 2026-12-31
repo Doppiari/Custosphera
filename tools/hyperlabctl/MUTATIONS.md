@@ -607,3 +607,14 @@ the words too: only the place of the question keeps them from it, and the
 fifth row is that place moved. A first version gave the words to a shut-off
 Machine alone, which left a crashed one, to which the pane offers both
 starts, reading "No passthrough configured"; the third row is that version.
+
+## The sender's stand-in is asleep before its threads are read
+
+`problems/sender-threads-test-read-a-process-still-starting.md`. The stand-in
+starts late on purpose, so the first row is red on every computer and not only
+on a busy one.
+
+| Mutation | Result | Assertion that caught it |
+|----------|--------|--------------------------|
+| `test_looking_glass.py`: the test does not wait for its stand-in | red | `thread_line_logged`, with `bash` for the name |
+| `commands/looking_glass.py`: the thread's state is not recorded | red | `thread_line_logged`, with `state=?` |

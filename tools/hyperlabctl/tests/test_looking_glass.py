@@ -166,6 +166,7 @@ def test_restart_records_the_sender_threads_before_stopping_it():
     # and systemctl.
     import os
     import tempfile
+    import time
     from pathlib import Path
 
     with tempfile.TemporaryDirectory(prefix="hyperlabctl-stop-") as tmp:
@@ -173,7 +174,9 @@ def test_restart_records_the_sender_threads_before_stopping_it():
         (home / ".local/state/hyperlab").mkdir(parents=True)
         log = home / ".local/state/hyperlab/looking-glass-host.log"
         log.write_text("HyperLab: sender started 2026-10-07T14:02:17+02:00 for Hyprland x\n")
-        sender = subprocess.Popen(["sleep", "60"])
+        # It starts late on purpose: until it is asleep it has another name or
+        # waits for the disk (state D), and the test must wait for it.
+        sender = subprocess.Popen(["bash", "-c", "sleep 0.5; exec sleep 60"])
         fakes = Path(tmp) / "bin"
         fakes.mkdir()
         for name, body in (
@@ -185,6 +188,10 @@ def test_restart_records_the_sender_threads_before_stopping_it():
             (fakes / name).write_text("#!/bin/bash\n" + body)
             (fakes / name).chmod(0o755)
         try:
+            asleep = "%d (sleep) S " % sender.pid
+            until = time.monotonic() + 20
+            while not Path("/proc/%d/stat" % sender.pid).read_text().startswith(asleep) and time.monotonic() < until:
+                time.sleep(0.01)
             env = dict(os.environ, HOME=str(home), PATH="%s:%s" % (fakes, os.environ["PATH"]))
             done = subprocess.run(["bash", "-s"], input=lg.STOP, text=True, capture_output=True,
                                   env=env, timeout=30, check=False)
@@ -196,7 +203,7 @@ def test_restart_records_the_sender_threads_before_stopping_it():
     check("threads_header_logged", "HyperLab: threads of sender %d before restart-capture at " % sender.pid in text)
     check("thread_line_logged",
           re.search(r"^HyperLab: thread %d sleep state=[SR] wchan=\S+ syscall=\S+$" % sender.pid, text, re.M)
-          is not None)
+          is not None, repr(text))
     check("log_start_kept", text.startswith("HyperLab: sender started "))
 
 

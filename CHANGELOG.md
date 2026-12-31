@@ -17,6 +17,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   missing; it does not read the rules, so a start does not prove that they are there.
   Before you apply the host configuration, stop every virtual machine of the system's
   libvirt, the nested lab included: libvirt must restart once.
+- **Fixed:** the list of windows now gives up within two seconds also when the program that asks
+  the compositor leaves another process holding its answer open. It could wait for as long as
+  that process lived. This passes the automated tests; it has not been run on a laptop yet.
 
 ## 2026-12-30
 

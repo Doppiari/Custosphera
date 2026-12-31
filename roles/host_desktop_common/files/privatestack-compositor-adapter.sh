@@ -724,7 +724,10 @@ windows_list_hyprland() {
     python3 -c '
 import collections
 import json
+import os
 import re
+import selectors
+import signal
 import subprocess
 import sys
 import threading
@@ -737,6 +740,7 @@ RESOLVER = "/usr/local/bin/privatestack-surface-provenance"
 WINDOW_LIMIT = 200
 RESOLVERS = 4
 ASKING_SECONDS = 0.9
+COMPOSITOR_SECONDS = 0.7
 HOST_SECONDS = 1.0
 # The longest line the resolver reads. It refuses a longer one without saying
 # which question it was, and a Machine chooses how long its names are.
@@ -772,21 +776,60 @@ def pair(value):
     return value if isinstance(value, list) and [type(part) for part in value] == [int, int] else None
 
 
+def whole_answer(client):
+    """All the client prints, once it has ended; ValueError when it is late.
+
+    Its end is seen and not waited for, so its number stays its own.
+    """
+    until = time.monotonic() + COMPOSITOR_SECONDS
+    parts = []
+    ended = os.pidfd_open(client.pid)
+    try:
+        with selectors.DefaultSelector() as pending:
+            pending.register(client.stdout, selectors.EVENT_READ)
+            pending.register(ended, selectors.EVENT_READ)
+            while pending.get_map():
+                left = until - time.monotonic()
+                ready = pending.select(left) if left > 0 else []
+                if not ready:
+                    raise ValueError("the compositor did not answer")
+                for key, _ in ready:
+                    part = os.read(key.fd, 65536) if key.fileobj is client.stdout else b""
+                    parts.append(part)
+                    if not part:
+                        pending.unregister(key.fileobj)
+        # The wait for the last event can end later than it was asked to.
+        if time.monotonic() >= until:
+            raise ValueError("the compositor did not answer in time")
+    finally:
+        os.close(ended)
+    return b"".join(parts)
+
+
 def compositor_rows(what):
     """One whole answer of the compositor; ValueError or OSError without it.
 
     Each answer has its own output and its own exit status, so nothing one
     command prints can stand for the other. Whoever asks is looking for a
-    window now: both must fail well inside two seconds, and a client that
-    ignores the request to stop is killed.
+    window now: both must fail well inside two seconds. The limit is on the
+    end of the answer, not only on the client, because a process the client
+    started can hold the output open. The client does not get the error
+    output of this command: a process that leaves the group is not killed,
+    and could keep whoever reads that output waiting.
     """
-    answer = subprocess.run(
-        ["timeout", "--signal=KILL", "0.7s", "hyprctl", what, "-j"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
-    if answer.returncode != 0:
+    with subprocess.Popen(
+            ["hyprctl", what, "-j"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, start_new_session=True) as client:
+        try:
+            answer = whole_answer(client)
+        finally:
+            # On every way out, and before the client is waited for: until then
+            # no other group can have its number. Leaving the block waits.
+            os.killpg(client.pid, signal.SIGKILL)
+    if client.returncode != 0:
         raise ValueError("the compositor failed")
     # A title can hold any byte a client sends, a line break included.
-    rows = json.loads(answer.stdout.decode("utf-8", errors="replace"), strict=False,
+    rows = json.loads(answer.decode("utf-8", errors="replace"), strict=False,
                       object_pairs_hook=fields, parse_constant=no_number)
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError("not a list")

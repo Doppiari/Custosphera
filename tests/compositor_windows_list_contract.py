@@ -14,7 +14,9 @@ a temporary directory; nothing touches a real compositor.
      missing; no Host answer is published on evidence a second old, and what
      is published says when its second ends, however late it is delivered;
   4. a compositor that fails or does not answer gives an error and no list,
-     within two seconds;
+     within two seconds, and no process of its client's group outlives the
+     command, an interrupted one included; the group is signalled only while
+     its number is certainly its own;
   5. the list has at most 200 windows with fixed fields on one line, and
      counts those it left out; the resolvers it started end with it;
   6. under Sway the list is not available.
@@ -26,15 +28,19 @@ its timing and its failures.
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import surface_provenance_contract as provenance
 import yaml
@@ -44,6 +50,9 @@ ADAPTER = ROOT / "roles/host_desktop_common/files/privatestack-compositor-adapte
 RESOLVER = ROOT / "tools/surface_provenance.py"
 BRIDGE = "/usr/local/bin/privatestack-surface-provenance"
 ASKING = "ASKING_SECONDS = 0.9\n"
+PR_SET_CHILD_SUBREAPER = 36
+COMPOSITOR = "COMPOSITOR_SECONDS = 0.7\n"
+LIMIT = float(COMPOSITOR.split()[-1])
 
 FIELDS = {"workspace", "x", "y", "width", "height", "state", "machine", "network", "reason", "asked_ms"}
 NOBODY = {"machine": None, "network": None}
@@ -74,6 +83,64 @@ for line in sys.stdin:
     print(answer.get("raw") or json.dumps(reply), flush=True)
 """
 
+# Python runs this before the adapter's code. As soon as a process has been
+# waited for, its number counts as given to somebody else: a signal to that
+# group is written down and not sent.
+NUMBERS = """import os
+waitpid, waitid, killpg, write, given_away = os.waitpid, os.waitid, os.killpg, os.write, set()
+# Open from the start: the interpreter still reaps when it can open no more.
+log = os.open({log!r}, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+
+def note(event, number):
+    write(log, (event + " " + str(number) + "\\n").encode())
+
+def reaped(number):
+    given_away.add(number)
+    note("reaped", number)
+
+def noted_waitpid(pid, options):
+    found = waitpid(pid, options)
+    if found[0]:
+        reaped(found[0])
+    return found
+
+def noted_waitid(kind, number, options):
+    found = waitid(kind, number, options)
+    if found is not None and not options & os.WNOWAIT:
+        reaped(found.si_pid)
+    return found
+
+def noted_killpg(number, sent):
+    note("stranger" if number in given_away else "own", number)
+    if number not in given_away:
+        killpg(number, sent)
+
+os.waitpid, os.waitid, os.killpg = noted_waitpid, noted_waitid, noted_killpg
+"""
+
+# With LAST_EVENT, the adapter's clock stands still. Only the last event of the
+# first answer moves it, by that many seconds; the file tells the compositor
+# that nothing else is waited for. The second answer takes no time, so only the
+# first can be late.
+CLOCK = """
+if "LAST_EVENT" in os.environ:
+    import selectors, time
+    now = 1000.0
+
+    class Events(selectors.DefaultSelector):
+        def select(self, timeout=None):
+            global now
+            last = len(self.get_map()) == 1 and not os.path.exists({last!r})
+            if last:
+                open({last!r}, "w").close()
+            ready = super().select(20)
+            if last:
+                now += float(os.environ["LAST_EVENT"])
+            return ready
+
+    time.monotonic, selectors.DefaultSelector = lambda: now, Events
+"""
+
 
 def require(ok: bool, message: str) -> None:
     if not ok:
@@ -96,6 +163,12 @@ class Desk:
         self.bin.mkdir()
         self.log = scratch / "questions"
         self.answers = scratch / "answers.json"
+        self.left = scratch / "left"
+        self.numbers = scratch / "numbers"
+        self.last = scratch / "last"
+        (scratch / "python").mkdir()
+        (scratch / "python/sitecustomize.py").write_text(
+            NUMBERS.format(log=str(self.numbers)) + CLOCK.format(last=str(self.last)))
         self.bridge = scratch / "bridge"
         self.adapter = scratch / "adapter"
         source = ADAPTER.read_text(encoding="utf-8")
@@ -106,7 +179,8 @@ class Desk:
         self.env = {key: value for key, value in os.environ.items()
                     if key not in ("HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK")}
         self.env.update(PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                        HYPERLAB_COMPOSITOR_BACKEND="hyprland", XDG_RUNTIME_DIR=str(scratch))
+                        HYPERLAB_COMPOSITOR_BACKEND="hyprland", XDG_RUNTIME_DIR=str(scratch),
+                        PYTHONPATH=str(scratch / "python"))
         self.program(self.bridge, STAND_IN.format(python=sys.executable, log=str(self.log),
                                                   answers=str(self.answers)))
         self.compositor()
@@ -131,6 +205,61 @@ case "$*" in
 esac
 """)
 
+    def leaves(self, redirected: str = "", program: str = "sleep 20") -> str:
+        """A command that leaves a process behind and writes down which."""
+        return f'{program} {redirected} & echo "$$ $!" >> "{self.left}"'
+
+    @staticmethod
+    def running(pids: list[int], seconds: float) -> list[int]:
+        """Those that have not ended in this time; the others are reaped.
+
+        Whatever a finished command leaves behind is a child of this process,
+        so an ended one is seen without its entry in /proc having to go. One
+        that is no child was reaped by its own parent, and its number may be
+        somebody else's by now: it is never signalled. For the same reason a
+        number written down twice counts once.
+        """
+        until = time.monotonic() + seconds
+        left = list(dict.fromkeys(pids))
+        while True:
+            for pid in list(left):
+                try:
+                    ended = os.waitpid(pid, os.WNOHANG)[0] == pid
+                except ChildProcessError:
+                    ended = True
+                if ended:
+                    left.remove(pid)
+            if not left or time.monotonic() >= until:
+                return left
+            time.sleep(0.02)
+
+    def end(self, pids: list[int]) -> None:
+        """Kill the children among these; not yet reaped, they own their numbers."""
+        for pid in self.running(pids, 0):
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+
+    def written_down(self) -> list[int]:
+        """The clients that left a process behind, and those processes."""
+        text = self.left.read_text() if self.left.exists() else ""
+        self.left.unlink(missing_ok=True)
+        return [int(number) for number in text.split()]
+
+    def nothing_left(self, what: str, seconds: float = 2) -> None:
+        """Every process written down has ended, whatever it held open."""
+        alive = self.running(self.written_down(), seconds)
+        self.end(alive)
+        require(not alive, f"contract 4: a compositor {what} has a process that outlived the command")
+
+    def own_numbers(self, what: str) -> None:
+        """The groups were signalled, and before their clients were reaped."""
+        events = [line.split()[0] for line in self.numbers.read_text().splitlines()] if self.numbers.exists() else []
+        self.numbers.unlink(missing_ok=True)
+        require("stranger" not in events,
+                f"contract 4: a compositor {what} has a group signalled when its number may be another's")
+        require("own" in events and "reaped" in events,
+                f"contract 4: a compositor {what} has no group killed and client reaped, but {events}")
+
     def show(self, clients: list[dict] | bytes, answers: dict | None = None,
              monitors: list[dict] | None = None) -> None:
         raw = clients if isinstance(clients, bytes) else json.dumps(clients).encode()
@@ -140,6 +269,11 @@ esac
         self.log.write_text("")
 
     def run(self, *arguments: str, **env: str) -> tuple[subprocess.CompletedProcess[str], float]:
+        # What earlier commands left behind has been looked at.
+        with contextlib.suppress(ChildProcessError):
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        self.numbers.unlink(missing_ok=True)
         started = time.monotonic()
         result = subprocess.run(["bash", str(self.adapter), *(arguments or ("windows-list",))],
                                 env={**self.env, **env}, capture_output=True, text=True, timeout=30,
@@ -436,10 +570,9 @@ def check_time(desk: Desk) -> None:
     require(told(rows[0]) == {"state": "unverified", **NOBODY, "reason": "not-read-in-time"},
             f"contract 3: a window with a stuck resolver reads {rows}")
     processes = desk.processes()
-    until = time.monotonic() + 2
-    while any(Path(f"/proc/{pid}").exists() for pid in processes) and time.monotonic() < until:
-        time.sleep(0.02)
-    require(not any(Path(f"/proc/{pid}").exists() for pid in processes),
+    alive = desk.running(processes, 2)
+    desk.end(alive)
+    require(not alive,
             "contract 5: a resolver was left running")
 
     # The same adapter with more time to ask: what was read first is too old
@@ -497,6 +630,19 @@ def check_dead(desk: Desk) -> None:
             "that does not answer": {"clients": "sleep 20", "monitors": "sleep 20"},
             "that stops answering": {"monitors": "sleep 20"},
             "that ignores the signal to stop": {"clients": "trap '' TERM; sleep 20"},
+            "that waits for a process of its own": {"clients": f"{desk.leaves()}; wait"},
+            "that leaves a process holding its answer": {
+                "clients": f'cat "{desk.scratch}/clients"; {desk.leaves()}'},
+            "that fails and leaves a process holding its errors": {"clients": f"{desk.leaves('>/dev/null')}; exit 1"},
+            "that fails and leaves a process holding nothing": {
+                "clients": f"{desk.leaves('>/dev/null 2>&1')}; exit 1"},
+            "whose second answer waits for a process of its own": {"monitors": f"{desk.leaves()}; wait"},
+            "whose second answer leaves a process holding it": {
+                "monitors": f'cat "{desk.scratch}/monitors"; {desk.leaves()}'},
+            "whose second answer fails and leaves a process": {
+                "monitors": f"{desk.leaves('>/dev/null 2>&1')}; exit 1"},
+            "that never stops answering": {"clients": "while :; do echo '[]'; done"},
+            "that closes its answer and does not end": {"clients": f'cat "{desk.scratch}/clients"; exec >&-; sleep 20'},
             "that is gone": {"clients": "echo no socket; exit 1", "monitors": "exit 1"},
             "that fails after its answer": {"clients": whole},
             "whose second answer fails": {"monitors": f'cat "{desk.scratch}/monitors"; exit 1'},
@@ -529,7 +675,165 @@ def check_dead(desk: Desk) -> None:
                 f"contract 4: a compositor {what} is told as {result.stderr!r}")
         require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
         require(not desk.questions(), f"contract 4: a compositor {what} has the resolver asked")
+        desk.nothing_left(what)
+        desk.own_numbers(what)
+
+    # A whole answer is one, but what its client left behind ends all the same.
+    behind = desk.leaves(">/dev/null 2>&1")
+    for what, answers in {
+            "that answers and leaves a process holding nothing": {
+                kind: f'cat "{desk.scratch}/{kind}"; {behind}' for kind in ("clients", "monitors")},
+            "that ends a little after its answer": {"clients": f'cat "{desk.scratch}/clients"; exec >&-; sleep 0.2'},
+    }.items():
+        desk.compositor(**answers)
+        require(len(desk.listed(f"contract 4, a compositor {what}")["windows"]) == 1,
+                f"contract 4: a compositor {what} gives no window")
+        desk.nothing_left(what)
+        desk.own_numbers(what)
+
+    # One that leaves the group cannot be killed with it, but holds nobody up.
+    what = "whose process leaves its group"
+    desk.compositor(clients=desk.leaves(program="setsid sleep 20"))
+    result, took = desk.run()
+    written = desk.written_down()
+    alive = desk.running(written, 0)
+    desk.end(alive)
+    require(result.returncode != 0 and result.stdout == "" and "no window list" in result.stderr,
+            f"contract 4: a compositor {what} gives {result.returncode} and {result.stdout!r}")
+    require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
+    # Without that process, or with its output closed, the case shows nothing.
+    require(len(written) == 2, f"contract 4: a compositor {what} wrote down {written}, not its client and that process")
+    require(alive == written[1:], f"contract 4: a compositor {what} has {alive} alive of {written}, not that process")
+    require(took >= LIMIT, f"contract 4: a compositor {what} is told after {took:.1f} s, its output not held open")
+    desk.own_numbers(what)
     desk.compositor()
+
+
+def check_late(desk: Desk) -> None:
+    """A whole answer is refused when its last event comes at the limit or later.
+
+    The wait for an event can end later than it was asked to. The clock is the
+    contract's, so how fast this computer is changes nothing.
+    """
+    desk.show([window(1)])
+    wait = f'until [[ -e "{desk.last}" ]]; do sleep 0.02; done'
+    for what, after in {"whose output is closed last": f"{{ {wait}; }} &",
+                        "whose client ends last": f"exec >&-; {wait}"}.items():
+        desk.compositor(clients=f'cat "{desk.scratch}/clients"; {after}')
+        for seconds in (LIMIT - 0.0004, LIMIT, LIMIT + 0.0004):
+            desk.last.unlink(missing_ok=True)
+            result, _ = desk.run(LAST_EVENT=str(seconds))
+            told = f"contract 4: a compositor {what}, after {seconds:.4f} s,"
+            require(desk.last.exists(), f"{told} had no last event")
+            if seconds < LIMIT:
+                proper = result.returncode == 0 and len(json.loads(result.stdout)["windows"]) == 1
+            else:
+                proper = result.returncode != 0 and result.stdout == "" and "no window list" in result.stderr
+            require(proper, f"{told} gives {result.returncode} and {result.stdout!r}")
+            desk.own_numbers(what)
+    desk.compositor()
+
+
+def check_interrupted(desk: Desk) -> None:
+    """An interrupt while a process of a client that has ended holds the answer.
+
+    The adapter has more time here, so that only the interrupt can end it.
+    """
+    what = "that is interrupted"
+    require(desk.source.count(COMPOSITOR) == 1, "the adapter does not bound its reads of the compositor once")
+    desk.adapter.write_text(desk.source.replace(COMPOSITOR, "COMPOSITOR_SECONDS = 15.0\n"), encoding="utf-8")
+    desk.show([window(1)])
+    desk.compositor(clients=desk.leaves())
+    # A command started in the background ignores interrupts, and so would
+    # everything it starts; a handler here is the default again in the adapter.
+    desk.numbers.unlink(missing_ok=True)
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    command = subprocess.Popen(["bash", str(desk.adapter), "windows-list"], env=desk.env, text=True,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True)
+    try:
+        until = time.monotonic() + 10
+        while not ended(desk.left):
+            require(time.monotonic() < until, "contract 4: the client to interrupt did not end")
+            time.sleep(0.02)
+        os.killpg(command.pid, signal.SIGINT)
+        started = time.monotonic()
+        output, _ = command.communicate(timeout=30)
+        took = time.monotonic() - started
+    finally:
+        signal.signal(signal.SIGINT, before)
+        if command.poll() is None:
+            os.killpg(command.pid, signal.SIGKILL)
+    require(command.returncode != 0 and not output,
+            f"contract 4: a compositor {what} gives {command.returncode} and {output!r}")
+    desk.nothing_left(what)
+    desk.own_numbers(what)
+    require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
+    desk.compositor()
+    desk.patient(False)
+
+
+def ended(left: Path) -> bool:
+    """The client that wrote the line has ended and nobody has waited for it."""
+    text = left.read_text() if left.exists() else ""
+    if not text.endswith("\n"):
+        return False
+    try:
+        return Path(f"/proc/{text.split()[0]}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except FileNotFoundError:
+        return True
+
+
+def check_fixture(desk: Desk) -> None:
+    """What the contract takes for ended, for running, and for not its own."""
+    ended_one = subprocess.Popen(["true"])
+    os.waitid(os.P_PID, ended_one.pid, os.WEXITED | os.WNOWAIT)
+    require(Path(f"/proc/{ended_one.pid}").exists(), "fixture: an unreaped process has no entry")
+    desk.left.write_text(f"{ended_one.pid}\n")
+    desk.nothing_left("of the fixture that ended", 0)
+
+    running = subprocess.Popen(["sleep", "20"])
+    desk.left.write_text(f"{running.pid}\n")
+    try:
+        desk.nothing_left("of the fixture that runs", 0)
+    except SystemExit as refusal:
+        require("outlived the command" in str(refusal), f"fixture: a running process is told as {refusal}")
+    else:
+        raise SystemExit("Compositor windows list contract: fixture: a running process counts as ended")
+    require(not desk.running([running.pid], 0), "fixture: a process that outlived its command was not ended")
+
+    # The child of another process stands for a number that was given away.
+    parent = subprocess.Popen(["bash", "-c", "sleep 20 & echo $!; wait"], stdout=subprocess.PIPE, text=True)
+    try:
+        stranger = int(parent.stdout.readline())
+        desk.left.write_text(f"{ended_one.pid} {stranger}\n")
+        with mock.patch.object(os, "kill") as kill:
+            desk.nothing_left("of the fixture whose number was given away", 0)
+            desk.end([stranger])
+        require(not kill.called, "fixture: a process that is not its own was signalled")
+    finally:
+        parent.kill()
+        parent.wait()
+        parent.stdout.close()
+    # Its parent is dead. Were it not a child of this process now, whatever a
+    # command leaves behind would count as ended.
+    require(desk.running([stranger], 0) == [stranger], "fixture: a process left behind was not adopted")
+    desk.end([stranger])
+
+    # As soon as it is reaped, the number belongs to another running child.
+    number = 41
+    with (mock.patch.object(os, "kill") as kill,
+          mock.patch.object(os, "waitpid", lambda pid, options: (0 if options & os.WNOHANG else pid, 0))):
+        desk.end([number, number])
+    require(kill.call_args_list == [mock.call(number, signal.SIGKILL)],
+            f"fixture: a number written down twice was signalled {kill.call_count} times")
+
+
+def adopt() -> None:
+    """Make this process the parent of whatever its commands leave behind."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "set child subreaper")
 
 
 def check_bound(desk: Desk) -> None:
@@ -553,9 +857,11 @@ def check_sway(desk: Desk) -> None:
 
 
 def main() -> int:
+    adopt()
     with tempfile.TemporaryDirectory(prefix="custosphera-windows-") as name:
         desk = Desk(Path(name))
-        for check in (check_places, check_names, check_unproven, check_time, check_expiry, check_dead, check_bound, check_sway):
+        for check in (check_fixture, check_places, check_names, check_unproven, check_time, check_expiry, check_dead,
+                      check_late, check_interrupted, check_bound, check_sway):
             check(desk)
     print("Compositor windows list contract: OK")
     return 0
