@@ -1,0 +1,59 @@
+# The list of windows waited for whoever held the answer open
+
+Author: [importriri](https://github.com/importriri).
+
+Status: corrected in the adapter, software-verified on Arch Linux, also with a
+stand-in for the `timeout` of Ubuntu 26.04. A hosted run has not been observed
+with it.
+
+## Symptom
+
+CI failed at `736dcf2` in `tests/compositor_windows_list_contract.py`:
+
+```text
+Compositor windows list contract: contract 4: a compositor that does not answer is told after 20.0 s
+```
+
+The verb promises an error within two seconds. The same contract passed on
+Arch Linux.
+
+## Cause
+
+`windows-list` ran `timeout --signal=KILL 0.7s hyprctl ... -j` and read the
+answer until its end, without a limit of its own. The end of a pipe comes when
+every process that holds it has closed it, not when the client is dead. The
+limit held only if `timeout` ended all of those processes.
+
+The contract's compositor that does not answer is a Bash script that runs
+`sleep 20`: two processes. GNU `timeout`, on Arch, kills its whole group. The
+one of Ubuntu 26.04 kills only the program it started, as
+[an earlier note](ci-timeout-kills-only-the-direct-child.md) explains, so
+`sleep` kept the pipe and the adapter waited for it.
+
+That note corrected its stand-in, because the helper there promised nothing
+about such a process. Here the limit is the adapter's own promise, and it was
+broken on Arch too: a client that answers, ends well and leaves a process
+behind ends `timeout` at once, with nothing killed. The adapter then waited
+twenty seconds and published the list as if nothing had happened.
+
+The real `hyprctl` is not known to start another process, so this has not been
+seen on a desktop.
+
+## Correction
+
+The adapter no longer runs `timeout` for this verb. It starts `hyprctl` in a
+session of its own, gives the whole answer, its end included, the same 0.7
+seconds, and otherwise kills the client's process group and gives no list. An
+interrupted command kills it as well.
+
+The two seconds and the contract's stand-ins did not change.
+
+## Regression proof
+
+Contract 4 has one more compositor, which answers and leaves a process holding
+its answer. With the adapter as it was, that case is red on Arch with the
+installed `timeout`. With a `timeout` that signals only its child, placed first
+in the `PATH`, the old adapter was red here with the line CI printed (20.1
+seconds) and the corrected one is green.
+
+The mutations are in `tests/MUTATIONS.md`.

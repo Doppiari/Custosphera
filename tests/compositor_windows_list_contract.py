@@ -497,6 +497,7 @@ def check_dead(desk: Desk) -> None:
             "that does not answer": {"clients": "sleep 20", "monitors": "sleep 20"},
             "that stops answering": {"monitors": "sleep 20"},
             "that ignores the signal to stop": {"clients": "trap '' TERM; sleep 20"},
+            "that leaves a process holding its answer": {"clients": f'cat "{desk.scratch}/clients"; sleep 20 &'},
             "that is gone": {"clients": "echo no socket; exit 1", "monitors": "exit 1"},
             "that fails after its answer": {"clients": whole},
             "whose second answer fails": {"monitors": f'cat "{desk.scratch}/monitors"; exit 1'},

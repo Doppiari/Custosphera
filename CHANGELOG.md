@@ -8,6 +8,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-31
+
+- **Fixed:** the list of windows now gives up within two seconds also when the program that asks
+  the compositor leaves another process holding its answer open. It could wait for as long as
+  that process lived. This passes the automated tests; it has not been run on a laptop yet.
+
 ## 2026-12-30
 
 - **Changed:** Machines on the same network can no longer reach each other. Each one still

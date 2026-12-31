@@ -724,7 +724,9 @@ windows_list_hyprland() {
     python3 -c '
 import collections
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -737,6 +739,7 @@ RESOLVER = "/usr/local/bin/privatestack-surface-provenance"
 WINDOW_LIMIT = 200
 RESOLVERS = 4
 ASKING_SECONDS = 0.9
+COMPOSITOR_SECONDS = 0.7
 HOST_SECONDS = 1.0
 # The longest line the resolver reads. It refuses a longer one without saying
 # which question it was, and a Machine chooses how long its names are.
@@ -777,16 +780,25 @@ def compositor_rows(what):
 
     Each answer has its own output and its own exit status, so nothing one
     command prints can stand for the other. Whoever asks is looking for a
-    window now: both must fail well inside two seconds, and a client that
-    ignores the request to stop is killed.
+    window now: both must fail well inside two seconds. The limit is on the
+    end of the answer, not only on the client, because a process the client
+    started can hold the output open; the whole group is killed.
     """
-    answer = subprocess.run(
-        ["timeout", "--signal=KILL", "0.7s", "hyprctl", what, "-j"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
-    if answer.returncode != 0:
+    with subprocess.Popen(
+            ["hyprctl", what, "-j"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            start_new_session=True) as client:
+        try:
+            answer, _ = client.communicate(timeout=COMPOSITOR_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise ValueError("the compositor did not answer") from None
+        finally:
+            # Until it is waited for, the number is still the one of its group.
+            if client.returncode is None:
+                os.killpg(client.pid, signal.SIGKILL)
+    if client.returncode != 0:
         raise ValueError("the compositor failed")
     # A title can hold any byte a client sends, a line break included.
-    rows = json.loads(answer.stdout.decode("utf-8", errors="replace"), strict=False,
+    rows = json.loads(answer.decode("utf-8", errors="replace"), strict=False,
                       object_pairs_hook=fields, parse_constant=no_number)
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError("not a list")

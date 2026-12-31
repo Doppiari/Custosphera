@@ -13949,3 +13949,21 @@ which keeps no list of networks: `tests/host_hyprland_adapter_contract.py`
 refuses one there. The contract asks the real resolver about a Machine on such
 a network. This is software verification only: no real Hyprland was asked, and
 how long the resolver takes for the windows of a full desktop was not measured.
+
+On 2026-12-31 the adapter took the limit on `hyprctl` over from `timeout`
+(`problems/window-list-waited-for-a-held-answer.md`), and contract 4 got a
+compositor that leaves a process holding its answer. The breaks of that code,
+four new ones and three of the table above in their new form:
+
+| Mutation | Break | Contract | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `compositor-under-timeout` | `hyprctl` runs under `timeout --signal=KILL 0.7s` again and the read has no limit. | 4 | `... that leaves a process holding its answer gives 0` and a list, asked for after 20007 ms |
+| `compositor-client-alone` | Only the client is killed, not its group. | 4 | `... that does not answer is told after 20.0 s` |
+| `compositor-not-killed` | Nothing is killed when the time is over. | 4 | the same |
+| `compositor-group-shared` | The client gets no session of its own. | 4 | the same, 20.1 s |
+| `compositor-asked-to-stop` | The group gets TERM, not KILL. | 4 | `... that ignores the signal to stop is told after 20.1 s` |
+| `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.1 s` |
+| `failure-unseen` | The exit status of `hyprctl` is not looked at. | 4 | `... that fails after its answer gives 0` and a list |
+
+All seven were red with the GNU `timeout` of Arch, and the adapter as it is
+was green in the same run. The other breaks were not replayed.
