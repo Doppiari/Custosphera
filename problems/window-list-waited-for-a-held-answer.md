@@ -77,8 +77,8 @@ was written down, held the answer until the limit and was still alive after the
 command.
 
 The last event of an answer comes 0.4 milliseconds before the limit, which
-gives a list, and 0.4 milliseconds after it, which does not. It is the end of the
-output once and the end of the client once. The contract moves the adapter's
+gives a list, and at the limit and 0.4 milliseconds after it, which do not. It is
+the end of the output once and the end of the client once. The contract moves the adapter's
 clock there, so the speed of the computer changes nothing.
 
 The contract adopts what the commands leave behind, so it can tell an ended

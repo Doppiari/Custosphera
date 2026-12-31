@@ -118,9 +118,10 @@ def noted_killpg(number, sent):
 os.waitpid, os.waitid, os.killpg = noted_waitpid, noted_waitid, noted_killpg
 """
 
-# With LAST_EVENT, the adapter's clock stands still. Only the last event of an
-# answer moves it, by that many seconds; the file tells the compositor that
-# nothing else is waited for.
+# With LAST_EVENT, the adapter's clock stands still. Only the last event of the
+# first answer moves it, by that many seconds; the file tells the compositor
+# that nothing else is waited for. The second answer takes no time, so only the
+# first can be late.
 CLOCK = """
 if "LAST_EVENT" in os.environ:
     import selectors, time
@@ -129,7 +130,7 @@ if "LAST_EVENT" in os.environ:
     class Events(selectors.DefaultSelector):
         def select(self, timeout=None):
             global now
-            last = len(self.get_map()) == 1
+            last = len(self.get_map()) == 1 and not os.path.exists({last!r})
             if last:
                 open({last!r}, "w").close()
             ready = super().select(20)
@@ -709,7 +710,7 @@ def check_dead(desk: Desk) -> None:
 
 
 def check_late(desk: Desk) -> None:
-    """A whole answer is refused when its last event comes after the limit.
+    """A whole answer is refused when its last event comes at the limit or later.
 
     The wait for an event can end later than it was asked to. The clock is the
     contract's, so how fast this computer is changes nothing.
@@ -719,7 +720,7 @@ def check_late(desk: Desk) -> None:
     for what, after in {"whose output is closed last": f"{{ {wait}; }} &",
                         "whose client ends last": f"exec >&-; {wait}"}.items():
         desk.compositor(clients=f'cat "{desk.scratch}/clients"; {after}')
-        for seconds in (LIMIT - 0.0004, LIMIT + 0.0004):
+        for seconds in (LIMIT - 0.0004, LIMIT, LIMIT + 0.0004):
             desk.last.unlink(missing_ok=True)
             result, _ = desk.run(LAST_EVENT=str(seconds))
             told = f"contract 4: a compositor {what}, after {seconds:.4f} s,"

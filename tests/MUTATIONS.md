@@ -13971,8 +13971,11 @@ of the table above in their new form:
 | `compositor-interrupt-forgotten` | The group is not killed after an interrupt. | 4 | `... that is interrupted has a process that outlived the command` |
 | `compositor-reaped-first` | The client is waited for before its group is killed. | 4 | `... that stops answering has a group signalled when its number may be another's` |
 | `compositor-end-unawaited` | The end of the output counts as the end of the client. | 4 | `... that ends a little after its answer: ended 1` |
-| `compositor-late-end-taken` | The time is not looked at after the last event of the answer. | 4 | `... whose output is closed last, after 0.7004 s, gives 0` and a list; with that case left out, `... whose client ends last, after 0.7004 s, gives 0` |
+| `compositor-late-end-taken` | The time is not looked at after the last event of the answer. | 4 | `... whose output is closed last, after 0.7000 s, gives 0` and a list; with that case left out, `... whose client ends last, after 0.7000 s, gives 0` |
 | `compositor-end-timed-before` | The time looked at there is the one from before the wait. | 4 | the first of the two |
+| `compositor-end-at-the-limit` | An answer complete exactly at the limit is taken. | 4 | both, each with the other case left out |
+| `compositor-late-output-only` | The time is looked at there only after the end of the output. | 4 | the second of the two, however the answer about the screens ends |
+| `compositor-late-client-only` | The same, only after the end of the client. | 4 | the first of the two, however the answer about the screens ends |
 | `compositor-endless-answer` | The time is looked at only when nothing is there to read. | 4 | green |
 
 Eight breaks are in the contract. `check_fixture` or its first use sees the
