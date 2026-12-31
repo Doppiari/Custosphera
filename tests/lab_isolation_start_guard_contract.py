@@ -5,7 +5,8 @@ tests/lab_isolation_start_guard.bats drives the hook with a stub nft. This
 contract checks what surrounds it:
 
   1. the hook asks for the table and the chains that the shipped template
-     defines, and every base chain of the template is one it asks for;
+     defines, each attached to the same netfilter hook, and every base chain
+     of the template is one it asks for;
   2. the role installs it executable, in the directory where libvirt looks,
      after the ruleset is loaded, and the file is one that the integrity
      check and the audit rules watch;
@@ -74,9 +75,8 @@ def check_names(defaults: dict) -> None:
     template = (ROLE / "templates/lab-isolation.nft.j2").read_text()
     chains = re.findall(r"^    chain (\S+) \{\n\s+type (\S+) hook (\S+) priority", template, re.M)
     require(len(chains) == len(re.findall(r"^\s*chain ", template, re.M)), "a chain of the template is not a base chain")
-    require(all(kind == "filter" and name == attached for name, kind, attached in chains),
-            "a base chain is not a filter chain named after its hook")
-    require(sorted(name for name, _, _ in chains) == sorted(hook["CHAINS"]),
+    require(all(kind == "filter" for _, kind, _ in chains), "a base chain is not a filter chain")
+    require(sorted((name, attached) for name, _, attached in chains) == sorted(hook["CHAINS"]),
             f"the hook does not ask for exactly the template's base chains: {chains} {hook['CHAINS']}")
     require(hook["SYSTEM_UID"] == 0 and hook["NFT"] == "/usr/bin/nft", "the hook's account or nft changed")
     require(os.access(HOOK, os.X_OK), "the hook is not executable in the tree")

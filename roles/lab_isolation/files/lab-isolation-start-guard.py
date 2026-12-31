@@ -4,8 +4,8 @@
 The chains of `inet lab_isolation` accept by policy: they drop what a guest
 may not reach. With no table in the kernel nothing is dropped, and every
 guest reaches the host. So before a Machine starts, this hook asks the kernel
-for the table and for its two base chains, and refuses the start unless all
-three are there and at work. It does not read the rules inside them.
+for the table and for its three base chains, and refuses the start unless all
+of them are there and at work. It does not read the rules inside them.
 
 libvirt passes four arguments (domain, phase, sub-phase, extra) and the domain
 XML on stdin, which this hook does not need. A fifth argument names another
@@ -28,8 +28,8 @@ SYSTEM_UID = 0
 NFT = "/usr/bin/nft"
 NFT_TIMEOUT = 10
 FAMILY, TABLE = "inet", "lab_isolation"
-# Each base chain has the name of the netfilter hook it is attached to.
-CHAINS = ("forward", "input")
+# Each base chain, and the netfilter hook it is attached to.
+CHAINS = (("forward", "forward"), ("input", "input"), ("home_network", "forward"))
 
 
 class Refused(Exception):
@@ -70,9 +70,9 @@ def check(nft: str) -> None:
     # A dormant table is listed with its chains, but none of them is attached.
     if "dormant" in (tables[0].get("flags") or ()):
         raise Refused("the table is dormant")
-    for name in CHAINS:
+    for name, attached in CHAINS:
         if not any(chain.get("family") == FAMILY and chain.get("table") == TABLE and chain.get("name") == name
-                   and chain.get("type") == "filter" and chain.get("hook") == name
+                   and chain.get("type") == "filter" and chain.get("hook") == attached
                    for chain in objects(items, "chain")):
             raise Refused(f"the base chain {name} is missing")
 

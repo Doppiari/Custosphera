@@ -25,10 +25,11 @@ asked again before a Machine started.
 ## Fix
 
 A libvirt hook in `qemu.d` asks the kernel before each start and refuses it
-unless the table and its two base chains are there. Any doubt is a refusal: an
-`nft` that fails, is missing, does not answer in ten seconds, or answers
-something that cannot be read. So is a dormant table, which `nft` still lists
-with both chains although none of them filters.
+unless the table and its base chains are there: `forward`, `input` and, since
+2026-12-31, `home_network`. Any doubt is a refusal: an `nft` that fails, is
+missing, does not answer in ten seconds, or answers something that cannot be
+read. So is a dormant table, which `nft` still lists with its chains although
+none of them filters.
 
 The role runs pending handlers before it checks for running domains. An
 older table may still be live when the matrix changes. If a running domain

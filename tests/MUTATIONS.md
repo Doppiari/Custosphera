@@ -10808,6 +10808,25 @@ and a copy with no break was green.
 Home stays green when a drop loses its `counter`: it judges verdicts, and the
 packet is still dropped. These observations are software verification only.
 
+### The start guard asks for the chain too
+
+The hook that refuses a start without the isolation table must ask for every
+base chain of the template, so also for `home_network`, which is attached to
+the forward hook under a name of its own. "Bats" and "Guard" are the two checks
+of "A Machine does not start without the isolation table". Run on 2026-12-31,
+each break in its own copy of the files the two checks read.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `home-network-not-asked` | `home_network` leaves `CHAINS` in the hook. | Bats: `a missing chain refuses the start, whichever it is` and `a chain that is not attached to its hook refuses the start`; Guard: `the hook does not ask for exactly the template's base chains` |
+| `home-network-wrong-hook` | The hook expects `home_network` on the input hook. | Bats: `the table with its three base chains lets the Machine start, silently`; Guard: the same |
+| `attached-not-compared` | A chain counts whatever its netfilter hook. | Bats: `a chain that is not attached to its hook refuses the start`. Guard stays green: it reads names, not the comparison |
+| `chain-on-another-hook` | The template attaches `home_network` to the output hook. | Guard: `the hook does not ask for exactly the template's base chains`. Bats stays green: it does not read the template |
+| `fourth-chain-unasked` | The template gains a fourth base chain. | Guard: the same. Bats stays green for the same reason |
+
+All five were red in at least one check, and the unbroken copy is green in both.
+These observations are software verification only.
+
 ## A network's port isolation is compared
 
 The contract is `python tests/network_port_isolation_contract.py`, which runs

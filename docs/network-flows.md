@@ -129,9 +129,9 @@ Two things, and no more:
    policy and drop what this page forbids, so without the table every guest
    reaches the host. Before each start, a libvirt hook
    (`/etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation`) asks the kernel for
-   `inet lab_isolation` and two of its base chains, `forward` and `input`. If
-   one is missing, if the table is dormant, or if `nft` fails or does not
-   answer, the start is refused with one line that says why
+   `inet lab_isolation` and its three base chains, `forward`, `input` and
+   `home_network`. If one is missing, if the table is dormant, or if `nft`
+   fails or does not answer, the start is refused with one line that says why
    ([`../problems/guests-started-without-the-isolation-table.md`](../problems/guests-started-without-the-isolation-table.md)).
 
 The start check takes effect once libvirt has loaded the hook. If a domain
@@ -147,8 +147,8 @@ What it does not cover:
 
 - a Machine that already runs when the table goes away keeps running, and
   nothing filters it until the table is back;
-- the hook asks for the table and those two chains, not for `home_network`. It
-  does not read the rules in them, so a chain emptied by hand passes;
+- the hook asks for the table and its chains. It does not read the rules in
+  them, so a chain emptied by hand passes;
 - the VMs of a user session (`qemu:///session`): their libvirt runs without
   privilege and cannot ask the kernel. They are not Machines and the platform
   gives them none of these networks;

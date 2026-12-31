@@ -13,6 +13,7 @@ setup() {
     install_hook "$(id -u)"
     FORWARD='{"chain": {"family": "inet", "table": "lab_isolation", "name": "forward", "handle": 1, "type": "filter", "hook": "forward", "prio": -10, "policy": "accept"}}'
     INPUT='{"chain": {"family": "inet", "table": "lab_isolation", "name": "input", "handle": 2, "type": "filter", "hook": "input", "prio": -10, "policy": "accept"}}'
+    HOME_NETWORK='{"chain": {"family": "inet", "table": "lab_isolation", "name": "home_network", "handle": 4, "type": "filter", "hook": "forward", "prio": -10, "policy": "accept"}}'
     TABLE='{"table": {"family": "inet", "name": "lab_isolation", "handle": 1}}'
     RULE='{"rule": {"family": "inet", "table": "lab_isolation", "chain": "input", "handle": 3, "expr": [{"drop": null}]}}'
 }
@@ -66,8 +67,8 @@ refused() {
     [[ "${lines[0]}" == *"$1"* ]]
 }
 
-@test "the table with its two base chains lets the Machine start, silently" {
-    answer "${TABLE}" "${FORWARD}" "${INPUT}" "${RULE}"
+@test "the table with its three base chains lets the Machine start, silently" {
+    answer "${TABLE}" "${FORWARD}" "${INPUT}" "${HOME_NETWORK}" "${RULE}"
     start
     [ "${status}" -eq 0 ]
     [ -z "${output}" ]
@@ -82,52 +83,58 @@ refused() {
 }
 
 @test "a missing chain refuses the start, whichever it is" {
-    answer "${TABLE}" "${INPUT}"
+    answer "${TABLE}" "${INPUT}" "${HOME_NETWORK}"
     start
     refused "chain forward"
-    answer "${TABLE}" "${FORWARD}"
+    answer "${TABLE}" "${FORWARD}" "${HOME_NETWORK}"
     start
     refused "chain input"
+    answer "${TABLE}" "${FORWARD}" "${INPUT}"
+    start
+    refused "chain home_network"
     answer "${TABLE}"
     start
     refused "chain forward"
 }
 
 @test "a chain that is not attached to its hook refuses the start" {
-    answer "${TABLE}" "${FORWARD}" '{"chain": {"family": "inet", "table": "lab_isolation", "name": "input", "handle": 2}}'
+    answer "${TABLE}" "${FORWARD}" '{"chain": {"family": "inet", "table": "lab_isolation", "name": "input", "handle": 2}}' "${HOME_NETWORK}"
     start
     refused "chain input"
-    answer "${TABLE}" "${INPUT/\"name\": \"input\"/\"name\": \"forward\"}" "${INPUT}"
+    answer "${TABLE}" "${INPUT/\"name\": \"input\"/\"name\": \"forward\"}" "${INPUT}" "${HOME_NETWORK}"
     start
     refused "chain forward"
+    answer "${TABLE}" "${FORWARD}" "${INPUT}" "${INPUT/\"name\": \"input\"/\"name\": \"home_network\"}"
+    start
+    refused "chain home_network"
 }
 
 @test "an input chain of type nat on the input hook refuses the start" {
-    answer "${TABLE}" "${FORWARD}" "${INPUT/filter/nat}"
+    answer "${TABLE}" "${FORWARD}" "${INPUT/filter/nat}" "${HOME_NETWORK}"
     start
     refused "chain input"
 }
 
 @test "chains of another table or family do not count" {
-    answer "${TABLE}" "${FORWARD}" "${INPUT/lab_isolation/other}"
+    answer "${TABLE}" "${FORWARD}" "${INPUT/lab_isolation/other}" "${HOME_NETWORK}"
     start
     refused "chain input"
-    answer "${TABLE}" "${FORWARD}" "${INPUT/inet/ip}"
+    answer "${TABLE}" "${FORWARD}" "${INPUT/inet/ip}" "${HOME_NETWORK}"
     start
     refused "chain input"
 }
 
 @test "a dormant table filters nothing and refuses the start" {
-    answer '{"table": {"family": "inet", "name": "lab_isolation", "handle": 1, "flags": ["dormant"]}}' "${FORWARD}" "${INPUT}"
+    answer '{"table": {"family": "inet", "name": "lab_isolation", "handle": 1, "flags": ["dormant"]}}' "${FORWARD}" "${INPUT}" "${HOME_NETWORK}"
     start
     refused "dormant"
-    answer '{"table": {"family": "inet", "name": "lab_isolation", "handle": 1, "flags": "dormant"}}' "${FORWARD}" "${INPUT}"
+    answer '{"table": {"family": "inet", "name": "lab_isolation", "handle": 1, "flags": "dormant"}}' "${FORWARD}" "${INPUT}" "${HOME_NETWORK}"
     start
     refused "dormant"
 }
 
 @test "nft failing refuses the start, even after a complete answer" {
-    answer "${TABLE}" "${FORWARD}" "${INPUT}"
+    answer "${TABLE}" "${FORWARD}" "${INPUT}" "${HOME_NETWORK}"
     printf 'exit 3\n' >> "${NFT}"
     start
     refused "status 3"

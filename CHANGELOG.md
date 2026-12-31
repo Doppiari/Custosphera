@@ -8,6 +8,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-31
+
+- **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
+  longer the home network: the router, phones, printers and anything else at a private
+  address. A service published to the home network still answers. No Machine starts while
+  this protection is not loaded, so stop every Machine before you apply the host
+  configuration: libvirt must restart once.
+
 ## 2026-12-30
 
 - **Changed:** Machines on the same network can no longer reach each other. Each one still
@@ -334,9 +342,6 @@ mean each one has been checked on a laptop. Hardware results are kept
   the new Machine's inventory runs as you and never needed it. Apply the host
   configuration before you create the next Machine: until then the creation stops before
   its first step.
-- **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
-  longer the home network: the router, phones, printers and anything else at a private
-  address. A service published to the home network still answers.
 - **Fixed:** a power loss or a killed run during a Machine start no longer blocks the
   starts that follow a reboot. The locks that keep two Machine operations apart now end
   with the boot that took them. Update a host only while no Machine operation runs: the
