@@ -10808,6 +10808,15 @@ and a copy with no break was green.
 Home stays green when a drop loses its `counter`: it judges verdicts, and the
 packet is still dropped. These observations are software verification only.
 
+Run on 2026-12-31, after the evaluator began to refuse a connection state it
+does not know. Both breaks are in the contract, where it reads `ct state`, and
+its own self-test sees them:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `state-not-checked` | Any word passes as a state. | Home: `the evaluator ignored a rule it cannot read: ct state unknown_state accept` |
+| `one-known-state-is-enough` | One known state in the list is enough. | Home: `the evaluator ignored a rule it cannot read: ct state established,unknown_state accept` |
+
 ### The start guard asks for the chain too
 
 The hook that refuses a start without the isolation table must ask for every

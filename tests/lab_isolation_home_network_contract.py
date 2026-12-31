@@ -52,6 +52,7 @@ DROPPED = (
 )
 ACCEPTED = ("1.1.1.1", "198.51.100.7", "2606:4700:4700::1111")
 FAMILY = {"ip": 4, "ip6": 6}
+STATES = {"new", "established", "related"}
 
 
 def require(condition: bool, message: str) -> None:
@@ -110,6 +111,7 @@ def parse_rule(line: str, sets: dict) -> dict:
             field, value, used = "iif", words[1], 2
         elif words[:2] == ["ct", "state"] and len(words) > 2:
             field, value, used = "ct", words[2].split(","), 3
+            require(set(value) <= STATES, f"the evaluator does not know the state {words[2]!r} in {line}")
         elif words[0] in FAMILY and words[1] == "daddr" and len(words) > 2 and words[2][:1] == "@":
             require(words[2][1:] in sets, f"{line} uses a set the ruleset does not define")
             field, value, used = "daddr", (FAMILY[words[0]], sets[words[2][1:]]), 3
@@ -170,7 +172,9 @@ def evaluator_self_test(ruleset: str) -> None:
 
     for unreadable in ("ip saddr 10.10.3.0/24 accept", "ip daddr 192.168.1.1 accept",
                        'oifname "wlan0" accept', "ip daddr @unknown accept",
-                       'iifname "virbr-dev" jump elsewhere', 'iifname "virbr-dev" counter'):
+                       'iifname "virbr-dev" jump elsewhere', 'iifname "virbr-dev" counter',
+                       "ct state unknown_state accept", "ct state established,unknown_state accept",
+                       "accept\n        ct state unknown_state accept"):
         try:
             judge(unreadable)
         except AssertionError:
