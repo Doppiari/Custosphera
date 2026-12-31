@@ -14149,3 +14149,39 @@ scenario of a long contract.
 
 What this does not prove: the answer of an installed Quickshell to a function
 that its IPC target no longer has, and the look of the pages on a laptop.
+## Search finds the Machines first, and the words people type
+
+`tests/host_quickshell_clipboard_contract.py` types in the real palette with
+key events. Each break was made in `LauncherSurface.qml`, in its own copy of
+the tree, and the three `launcher-*` scenarios were run on it. The contract
+numbers are: 1 a Machine is first and Enter opens its pane, 2 `usb` and `dev`
+still find the USB devices, 3 each word leads to its page, 4 no word lists
+anything that runs, 5 a row says the network and the state.
+
+| Mutation | Break | Contract | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `pages-first` | The pages stand before the Machines. | 1 | `typing dev does not put the Machine dev first` |
+| `inside-as-start` | A match inside a word counts as one at the start. | 1 | `the Machines are not in the order of their match` |
+| `word-start-as-inside` | The start of a later word counts as a match inside one. | 1 | the same |
+| `whole-name-as-start` | The whole name counts as its start. | 1 | `typing dev does not put the Machine dev first` |
+| `network-as-name` | The network of a Machine counts as its name. | 1 | the same |
+| `stop-removed` | `stop` is not a word of the Control Center. | 3 | `stop` `does not lead to its page` |
+| `wifi-to-session` | `wifi` leads to the power controls. | 3 | `wifi` `does not lead to its page` |
+| `off-to-command` | `off` is the name of a command that powers off, and not a word of the page. | 4 | `off` `lists something that is not a page` |
+| `words-list-commands` | A word for a page also lists applications and commands. | 4 | the same |
+| `off-finds-stopped` | A state is found by any of its letters, `shut off` too. | 3 | `the stopped Machines stand before the power controls` |
+| `shut-finds-stopped` | `shut off` is found by its start, as the other states are. | 3 | the same |
+| `state-letters-inside` | The other states are found by letters inside them. | 1 | `letters inside a state put its Machines first` |
+| `unread-is-off` | Every state but `running` reads **off**. | 5 | `a paused Machine is said to be on or off` |
+| `row-without-network` | The network's name is not drawn. | 5 | `the row of a Machine says` the rest |
+| `row-without-state` | The state is not drawn. | 5 | the same |
+| `row-without-marker` | The marker is not drawn. | 5 | `the row of a Machine does not start with the marker of its network` |
+| `row-not-spoken` | The accessible name leaves the state out. | 5 | `the row of a Machine is not read aloud with its network and state` |
+| `workspace-word-back` | A page has the word "workspace" at its right. | none | `the row of a page says` it |
+| `searched-in-empty` | The empty search lists the two pages of a search. | none | `the empty search changed` |
+| `old-empty-words` | A search with no result says "Nothing matches". | none | `a search with no result does not say Nothing found` |
+| `emergency-to-machines` | `emergency` leads to Machines. | none | `emergency leads somewhere that does not explain it` |
+
+All 21 were red and the unbroken copy is green. `word-start-as-inside` was
+green at first: the contract listed those two Machines in the order it
+expected. These observations are software verification only.
